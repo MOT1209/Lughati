@@ -49,7 +49,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "export:web": "expo export --platform web",
+    "export:web": "expo export --platform web --output-dir site/app",
     "smoke:web": "node scripts/web-smoke.js",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.functions.json",

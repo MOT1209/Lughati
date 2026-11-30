@@ -19,6 +19,7 @@
 
 - Data shared with third parties: **No** for advertising/marketing. The AI provider and Supabase are service providers (processors); declare them according to Google's "service provider" exemption only after confirming with the provider's terms.
 - Security practices: data encrypted in transit; users can request deletion; row-level security isolates accounts.
+- Whiteboard drawings are stored on the device only (no upload yet); the web app keeps the session in browser localStorage. Re-check this file before wiring whiteboard sync.
 - Pronunciation (`expo-speech`) hands lesson words to the device's TTS engine; no user data is passed.
 
 ## App content

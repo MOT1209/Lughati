@@ -1,12 +1,12 @@
 # سياسة الخصوصية — لغتي (Lughati)
 
-آخر تحديث: 2026-11-04
+آخر تحديث: 2026-11-30
 
-> هذه السياسة تخص الإصدارات التي تتضمن حساباً سحابياً. لا تُنشر قبل أن يعمل الخادم فعلياً وتُراجَع من صاحب المشروع.
+> هذه السياسة تخص تطبيق أندرويد وتطبيق الويب (حساب سحابي). يراجعها صاحب المشروع قبل كل إصدار.
 
 ## العربية
 
-تعمل دروس «لغتي» وتمارينها على جهازك دون اتصال. أما الحساب ومزامنة التقدّم بين أجهزتك والمعلّم الذكي فتحتاج إلى الإنترنت.
+تعمل دروس «لغتي» وتمارينها على جهازك دون اتصال في تطبيق أندرويد، ويعمل تطبيق الويب في المتصفح. أما الحساب ومزامنة التقدّم بين أجهزتك والمعلّم الذكي فتحتاج إلى الإنترنت.
 
 **ما نجمعه:**
 - **بيانات الحساب:** البريد الإلكتروني والاسم الذي تدخله، ومعرّف حساب داخلي. كلمة المرور تُرسل مباشرة إلى خدمة المصادقة عبر اتصال مشفّر ولا نراها ولا نخزّنها بنص صريح.
@@ -15,7 +15,11 @@
 
 **المساعدون الأذكياء (المعلّم، شريك المحادثة، مدرّب الكتابة، التمارين، النطق، المخطّط):** عند استخدامها يُرسل نص رسالتك وبضع رسائل سابقة من المحادثة مع لغتك ومستواك إلى خادمنا، ومنه إلى مزوّد نماذج الذكاء الاصطناعي (OpenCode Zen) لتوليد الرد. التمارين المولَّدة تُخزَّن ويُعاد استخدامها لمستخدمين آخرين دون أي بيانات شخصية. لا نرسل اسمك ولا بريدك ولا معرّف حسابك إلى المزوّد. لا تكتب معلومات شخصية حساسة في الرسائل. قد تحتوي الإجابات على أخطاء.
 
-**أين تُخزَّن البيانات:** على جهازك، وفي قاعدة بيانات سحابية (Supabase) محمية بقواعد تمنع أي مستخدم من الوصول إلى بيانات غيره. رموز الجلسة تُحفظ في التخزين الآمن للجهاز.
+**أين تُخزَّن البيانات:** على جهازك، وفي قاعدة بيانات سحابية (Supabase) محمية بقواعد تمنع أي مستخدم من الوصول إلى بيانات غيره. على أندرويد تُحفظ رموز الجلسة في التخزين الآمن للجهاز. في المتصفح تُحفظ جلسة الدخول وتقدّمك المحلي في التخزين المحلي للمتصفح (localStorage) على جهازك، ويمكنك إزالتها بتسجيل الخروج أو بمسح بيانات الموقع.
+
+**السبورة:** رسوماتك على السبورة تُحفظ حالياً على جهازك فقط ولا تُرسل إلى خوادمنا. سنحدّث هذه السياسة قبل أي مزامنة سحابية لها.
+
+**الموقع التعريفي:** لا يستخدم ملفات تعريف الارتباط ولا أدوات تحليل أو تتبّع ولا خطوطاً أو سكربتات من أطراف ثالثة.
 
 **ما لا يحدث:** لا إعلانات، ولا أدوات تحليل أو تتبّع، ولا بيع لبياناتك ولا مشاركتها مع جهات إعلانية.
 
@@ -29,7 +33,7 @@
 
 ## English
 
-Lughati's lessons and exercises work on your device without a connection. The account, progress sync across your devices and the AI tutor need the internet.
+Lughati's lessons and exercises work on your device without a connection in the Android app, and the web app runs in your browser. The account, progress sync across your devices and the AI tutor need the internet.
 
 **What we collect:**
 - **Account data:** the email address and name you enter, and an internal account id. Your password goes straight to the authentication service over an encrypted connection; we never see it or store it in clear text.
@@ -38,7 +42,11 @@ Lughati's lessons and exercises work on your device without a connection. The ac
 
 **AI helpers (tutor, speaking partner, writing coach, exercises, pronunciation, planner):** when you use them, your message and a few earlier turns of the conversation, together with your language and level, are sent to our server and from there to an AI model provider (OpenCode Zen) to produce the reply. Generated exercises are stored and reused for other users without any personal data. We do not send your name, email or account id to the provider. Do not type sensitive personal information into messages. Answers can contain mistakes.
 
-**Where data is stored:** on your device and in a cloud database (Supabase) protected by rules that stop any user from reaching another user's data. Session tokens are kept in the device's secure storage.
+**Where data is stored:** on your device and in a cloud database (Supabase) protected by rules that stop any user from reaching another user's data. On Android, session tokens are kept in the device's secure storage. In a browser, your sign-in session and local progress are kept in the browser's local storage (localStorage) on your device; you can remove them by signing out or clearing the site's data.
+
+**Whiteboard:** your whiteboard drawings are currently stored only on your device and are not sent to our servers. We will update this policy before any cloud sync of them.
+
+**Our website:** it uses no cookies, no analytics or tracking tools, and no third-party fonts or scripts.
 
 **What does not happen:** no ads, no analytics or tracking tools, and we do not sell or share your data with advertisers.
 
