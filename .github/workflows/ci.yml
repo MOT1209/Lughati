@@ -53,7 +53,7 @@ jobs:
 
       - name: Build check (Web export) and smoke test
         run: |
-          npx expo export --platform web
+          npm run export:web
           npm install --no-save playwright@1.63.0
           npx playwright install --with-deps chromium
           npm run smoke:web
