@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type View
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/hooks/useTheme';
+import { layout } from '@/theme/tokens';
 
 interface ScreenProps {
   children: ReactNode;
@@ -19,7 +20,7 @@ interface ScreenProps {
 // sizes make the screen scroll instead of clipping text.
 export function Screen({ children, scroll = true, edges = ['top', 'bottom'], contentStyle }: ScreenProps) {
   const { colors, spacing } = useTheme();
-  const padded = { padding: spacing.lg, gap: spacing.lg };
+  const padded = { padding: spacing.lg, gap: spacing.lg, width: '100%' as const, maxWidth: layout.contentMaxWidth, alignSelf: 'center' as const };
 
   return (
     <SafeAreaView edges={edges} style={[styles.fill, { backgroundColor: colors.background }]}>

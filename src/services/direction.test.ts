@@ -1,5 +1,5 @@
 import { reloadAppAsync } from 'expo';
-import { I18nManager } from 'react-native';
+import { I18nManager, Platform } from 'react-native';
 
 import { applyLayoutDirection, reloadApp } from './direction';
 
@@ -31,5 +31,19 @@ describe('applyLayoutDirection', () => {
     expect(applyLayoutDirection(false)).toBe('restart-required');
     expect(applyLayoutDirection(true)).toBe('none');
     expect(forceRTL).toHaveBeenLastCalledWith(true);
+  });
+
+  it('on web sets <html dir> and never asks for a restart', () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    const root = { dir: '' };
+    (globalThis as { document?: unknown }).document = { documentElement: root };
+    try {
+      expect(applyLayoutDirection(true)).toBe('none');
+      expect(root.dir).toBe('rtl');
+      expect(applyLayoutDirection(false)).toBe('none');
+      expect(root.dir).toBe('ltr');
+    } finally {
+      delete (globalThis as { document?: unknown }).document;
+    }
   });
 });

@@ -2,15 +2,18 @@
 // handler additionally resolves the user from the token and never from the request body).
 // Secrets (supabase secrets set …): OPENCODE_ZEN_API_KEY, OPENCODE_ZEN_BASE_URL (take both from
 // the provider's official docs), optional OPENCODE_ZEN_MODELS_URL (full model-list URL when it does not
-// sit under the base URL), optional AI_DAILY_REQUEST_LIMIT, AI_MINUTE_LIMIT,
+// sit under the base URL), optional AI_ALLOWED_ORIGINS (web app origins, e.g. https://app.example.com), optional AI_DAILY_REQUEST_LIMIT, AI_MINUTE_LIMIT,
 // AI_MAX_OUTPUT_TOKENS, AI_REQUEST_TIMEOUT_MS. SUPABASE_* are injected by the platform.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
+import { corsHeaders, parseAllowedOrigins } from './cors.ts';
 import { callerFromUser, handleRequest, type GatewayEnv } from './handler.ts';
 import { LIMITS } from './types.ts';
 import { createSupabaseStore } from './supabaseStore.ts';
 
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const allowedOrigins = parseAllowedOrigins(Deno.env.get('AI_ALLOWED_ORIGINS'));
+const jsonWith = (cors: Record<string, string>) => (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...cors } });
 const num = (name: string, fallback: number, min: number, max: number) => {
   const v = Number(Deno.env.get(name));
   return Number.isFinite(v) && v >= min && v <= max ? Math.floor(v) : fallback;
@@ -21,6 +24,9 @@ const sha256 = async (s: string) => {
 };
 
 Deno.serve(async (req: Request) => {
+  const cors = corsHeaders(req.headers.get('Origin'), allowedOrigins);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  const json = jsonWith(cors);
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
   const url = Deno.env.get('SUPABASE_URL')!;
   const userClient = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });

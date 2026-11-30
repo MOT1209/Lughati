@@ -1,0 +1,80 @@
+import { LIMITS, type Point, type Stroke } from './model';
+import { distanceToSegment } from './simplify';
+
+export interface BoardState {
+  strokes: Stroke[];
+  past: Stroke[][];
+  future: Stroke[][];
+}
+
+export type BoardAction =
+  | { type: 'add'; stroke: Stroke }
+  | { type: 'erase'; ids: string[] }
+  | { type: 'clear' }
+  | { type: 'undo' }
+  | { type: 'redo' };
+
+export const initialBoardState = (strokes: Stroke[] = []): BoardState => ({ strokes, past: [], future: [] });
+
+const commit = (state: BoardState, strokes: Stroke[]): BoardState => ({
+  strokes,
+  past: [...state.past, state.strokes].slice(-LIMITS.history),
+  future: [],
+});
+
+/** Pure board logic: every edit is undoable; any new edit drops the redo branch. */
+export function boardReducer(state: BoardState, action: BoardAction): BoardState {
+  switch (action.type) {
+    case 'add':
+      return state.strokes.length >= LIMITS.strokes ? state : commit(state, [...state.strokes, action.stroke]);
+    case 'erase': {
+      const ids = new Set(action.ids);
+      const next = state.strokes.filter((s) => !ids.has(s.id));
+      return next.length === state.strokes.length ? state : commit(state, next);
+    }
+    case 'clear':
+      return state.strokes.length === 0 ? state : commit(state, []);
+    case 'undo': {
+      const previous = state.past[state.past.length - 1];
+      if (!previous) return state;
+      return { strokes: previous, past: state.past.slice(0, -1), future: [state.strokes, ...state.future] };
+    }
+    case 'redo': {
+      const next = state.future[0];
+      if (!next) return state;
+      return { strokes: next, past: [...state.past, state.strokes], future: state.future.slice(1) };
+    }
+  }
+}
+
+function rectEdges(a: Point, b: Point): [Point, Point][] {
+  const tr = { x: b.x, y: a.y };
+  const bl = { x: a.x, y: b.y };
+  return [[a, tr], [tr, b], [b, bl], [bl, a]];
+}
+
+/** Distance from `p` to the drawn outline of `stroke` (shapes are hit on their outline, not their fill). */
+export function distanceToStroke(stroke: Stroke, p: Point): number {
+  const pts = stroke.points;
+  if (pts.length === 0) return Infinity;
+  if (pts.length === 1) return Math.hypot(p.x - pts[0]!.x, p.y - pts[0]!.y);
+  if (stroke.kind === 'rect') return Math.min(...rectEdges(pts[0]!, pts[pts.length - 1]!).map(([a, b]) => distanceToSegment(p, a, b)));
+  if (stroke.kind === 'ellipse') {
+    const a = pts[0]!;
+    const b = pts[pts.length - 1]!;
+    const rx = Math.abs(b.x - a.x) / 2 || 0.5;
+    const ry = Math.abs(b.y - a.y) / 2 || 0.5;
+    const cx = (a.x + b.x) / 2;
+    const cy = (a.y + b.y) / 2;
+    const k = Math.hypot((p.x - cx) / rx, (p.y - cy) / ry); // 1 = on the outline
+    return Math.abs(k - 1) * Math.min(rx, ry);
+  }
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i += 1) best = Math.min(best, distanceToSegment(p, pts[i - 1]!, pts[i]!));
+  return best;
+}
+
+/** Ids of the strokes under the eraser at `p` (stroke half-width counts toward the hit). */
+export function strokesHitBy(strokes: Stroke[], p: Point, radius: number): string[] {
+  return strokes.filter((s) => distanceToStroke(s, p) <= radius + s.width / 2).map((s) => s.id);
+}

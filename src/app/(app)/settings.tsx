@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { SegmentedControl } from '@/components/SegmentedControl';
@@ -16,6 +16,7 @@ import { usePreferencesStore } from '@/store/preferencesStore';
 import type { LanguagePreference, ThemePreference } from '@/types';
 import { isolateLtr } from '@/utils/bidi';
 import { ROUTES } from '@/utils/routing';
+import { showAlert } from '@/utils/dialog';
 
 export default function Settings() {
   const { t } = useTranslation();
@@ -61,7 +62,7 @@ export default function Settings() {
     } catch (error) {
       if (error instanceof AuthError && error.code === 'sign_out_not_persisted') {
         // Signed out for now, but the stored session survived: say so instead of pretending.
-        Alert.alert(t('settings.signOut'), t('auth.errors.sign_out_not_persisted'));
+        showAlert(t('settings.signOut'), t('auth.errors.sign_out_not_persisted'));
       } else {
         setSigningOut(false); // the session is unchanged; the button is usable again
         return;
@@ -71,7 +72,7 @@ export default function Settings() {
   };
 
   const onDeleteAccount = () => {
-    Alert.alert(t('settings.deleteAccount'), t('settings.deleteConfirm'), [
+    showAlert(t('settings.deleteAccount'), t('settings.deleteConfirm'), [
       { text: t('settings.cancel'), style: 'cancel' },
       {
         text: t('settings.deleteAccountAction'),
@@ -83,7 +84,7 @@ export default function Settings() {
             router.replace(ROUTES.splash);
           } catch (error) {
             setDeleting(false);
-            Alert.alert(t('settings.deleteAccount'), t(`auth.errors.${error instanceof AuthError ? error.code : 'unknown'}`));
+            showAlert(t('settings.deleteAccount'), t(`auth.errors.${error instanceof AuthError ? error.code : 'unknown'}`));
           }
         },
       },

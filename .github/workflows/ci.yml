@@ -51,6 +51,13 @@ jobs:
       - name: Build check (Android bundle export)
         run: npx expo export --platform android --output-dir "$RUNNER_TEMP/expo-export"
 
+      - name: Build check (Web export) and smoke test
+        run: |
+          npm run export:web
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          npm run smoke:web
+
       - name: Guard against shipped secrets
         run: |
           if grep -RIl --include='*.ts' --include='*.tsx' --include='*.json' --include='*.js' -E 'SUPABASE_SERVICE_ROLE_KEY|sk-ant-[A-Za-z0-9]' src app.json eas.json; then

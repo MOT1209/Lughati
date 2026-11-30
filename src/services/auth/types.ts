@@ -67,6 +67,8 @@ export interface AuthService {
   requestPasswordReset(email: string): Promise<void>;
   /** Re-sends the verification e-mail for a not-yet-verified address. */
   resendVerification(email: string): Promise<void>;
+  /** Sets a new password for the signed-in user (after following a reset link). */
+  updatePassword(password: string): Promise<void>;
   /** Permanently deletes the signed-in account and its server data, then signs out. */
   deleteAccount(): Promise<void>;
   /** Returns an unsubscribe function. */

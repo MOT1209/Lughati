@@ -2,6 +2,7 @@ import type { AuthChangeEvent, Session as SupabaseSession, SupabaseClient, User 
 
 import type { User } from '@/types';
 
+import { webRedirectUrl } from '../backend/redirect';
 import {
   AuthError,
   type AuthErrorCode,
@@ -90,7 +91,7 @@ export class SupabaseAuthService implements AuthService {
       const { data, error } = await this.client.auth.signUp({
         email: request.email.trim(),
         password: request.password,
-        options: { data: { name: request.name.trim() } },
+        options: { data: { name: request.name.trim() }, emailRedirectTo: webRedirectUrl('/') },
       });
       if (error) throw error;
       // With "confirm e-mail" on, an already-registered address returns a user with no identities
@@ -127,8 +128,13 @@ export class SupabaseAuthService implements AuthService {
   }
 
   async requestPasswordReset(email: string): Promise<void> {
-    const { error } = await this.client.auth.resetPasswordForEmail(email.trim());
+    const { error } = await this.client.auth.resetPasswordForEmail(email.trim(), { redirectTo: webRedirectUrl('/reset-password') });
     // Unknown address is not an error for the caller (no account enumeration).
+    if (error) throw mapAuthError(error);
+  }
+
+  async updatePassword(password: string): Promise<void> {
+    const { error } = await this.client.auth.updateUser({ password });
     if (error) throw mapAuthError(error);
   }
 

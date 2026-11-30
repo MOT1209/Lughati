@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { readBackendConfig } from './config';
 import { createSecureStorage } from './secureStorage';
@@ -17,7 +17,7 @@ export function getSupabase(): SupabaseClient | null {
       storage: createSecureStorage(),
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: false,
+      detectSessionInUrl: Platform.OS === 'web', // the e-mail links (reset, verify) land on the web app carrying the session
     },
   });
   if (!appStateHooked) {

@@ -23,6 +23,9 @@ ICONS = {
     "moon": '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
     "wifi": '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><path d="M3 3l18 18"/>',
     "shield": '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+    "spark": '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>',
+    "brush": '<path d="M4 20c3 0 4-1.5 4-3a2.5 2.5 0 0 1 5 0c0 2-2 3-4 3zM13 14L20 4l-2-1-9 8"/>',
+    "device": '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
     "check": '<path d="M5 12l5 5 9-10"/>',
 }
 
@@ -35,29 +38,29 @@ T = {
     "ar": {
         "lang": "ar", "dir": "rtl", "base": "", "other": "/en", "other_label": "English", "other_code": "en",
         "title": "لغتي: تعلّم اللغات بلغتك",
-        "desc": "لغتي تطبيق لتعلّم الألمانية والإنجليزية والإسبانية والفرنسية والتركية للناطقين بالعربية: دروس قصيرة ومراجعة ذكية، يعمل دون إنترنت وبلا إعلانات.",
-        "nav": [("#features", "المزايا"), ("#how", "كيف يعمل"), ("/privacy", "الخصوصية")],
+        "desc": "لغتي لتعلّم الألمانية والإنجليزية والإسبانية والفرنسية والتركية للناطقين بالعربية: دروس قصيرة، مراجعة ذكية، مساعدون بالذكاء الاصطناعي وسبورة للشرح. على أندرويد وفي المتصفح، وبلا إعلانات.",
+        "nav": [("#features", "المزايا"), ("#how", "كيف يعمل"), ("/app", "التطبيق"), ("/privacy", "الخصوصية")],
         "eyebrow": "لتعلّم اللغات بالعربية",
         "h1": "تعلّم لغة جديدة بلغتك أنت",
         "lead": "اختر لغتك واللغة التي تريد تعلّمها. دروس قصيرة، تمارين بعد كل درس، ومراجعة للكلمات في وقتها حتى لا تنساها.",
-        "soon": "قريباً على Google Play", "soon_note": "التطبيق قيد التجهيز للنشر. لم يُطرح في المتجر بعد.",
+        "open": "افتح التطبيق", "soon": "قريباً على Google Play", "soon_note": "يعمل الآن في المتصفح. نسخة أندرويد قيد التجهيز للنشر ولم تُطرح في المتجر بعد.",
         "more": "تعرّف على المزايا",
         "illu": "الصور أعلاه رسوم توضيحية لشاشات التطبيق، وليست لقطات شاشة من المتجر.",
-        "f_h": "ما الذي ستجده في التطبيق", "f_sub": "كل ما يلي موجود في النسخة الحالية.",
+        "f_h": "ما الذي ستجده في التطبيق", "f_sub": "كل ما يلي موجود في النسخة الحالية، مع الإشارة إلى ما يحتاج حساباً أو إنترنت.",
         "features": [
             ("globe", "ست لغات", "العربية والألمانية والإنجليزية والإسبانية والفرنسية والتركية. اختر لغتك الأم ولغة التعلّم بحرية.", False),
-            ("book", "عشرون درساً لكل لغة", "دروس المستويين A1 وA2 بكلمات وعبارات يومية، وبعد كل درس تمارين قصيرة. تنجح عند 70% من الإجابات الصحيحة.", False),
-            ("repeat", "مراجعة ذكية", "الكلمات التي تعلّمتها تعود إليك بعد يوم ثم ثلاثة أيام ثم أسبوع وهكذا، حسب مدى تذكّرك لها.", True),
-            ("flame", "سلسلة أيام", "تابع أيام تعلّمك المتتالية وهدفك اليومي بالدقائق، لتبقى على العادة.", False),
-            ("rtl", "عربي بالكامل", "واجهة عربية من اليمين إلى اليسار بخط واضح، مع نسخة إنجليزية.", False),
-            ("moon", "فاتح وداكن", "مظهر فاتح وداكن بتباين مفحوص ليبقى النص مقروءاً.", False),
-            ("wifi", "دون إنترنت", "كل الدروس والتمارين على جهازك، فتتعلّم في أي مكان.", False),
-            ("shield", "خصوصية وبلا إعلانات", "لا إعلانات ولا تتبّع، ولا تغادر بياناتك جهازك.", False),
+            ("book", "عشرون درساً لكل لغة", "دروس المستويين A1 و A2 بكلمات وعبارات يومية، وبعد كل درس تمارين قصيرة. تنجح عند 70% من الإجابات الصحيحة.", False),
+            ("repeat", "مراجعة ذكية وسلسلة أيام", "الكلمات التي تعلّمتها تعود إليك بعد يوم ثم ثلاثة أيام ثم أسبوع حسب تذكّرك لها، وتتابع أيامك المتتالية وهدفك اليومي.", True),
+            ("spark", "ستة مساعدين بالذكاء الاصطناعي", "معلّم شخصي، شريك محادثة، مدرّب كتابة، اختبارات ذكية، تدريب على النطق ومخطّط تعلّم. تحتاج حساباً وإنترنت، وقد تحتوي إجاباتها على أخطاء.", False),
+            ("brush", "سبورة للشرح", "ارسم واكتب وارسم أشكالاً وتراجع عن آخر خطوة. تُحفظ سبوراتك على جهازك.", False),
+            ("device", "أندرويد والمتصفح", "استخدم لغتي من هاتفك أو من أي متصفح بحسابك وتقدّمك نفسيهما. دروس أندرويد تعمل دون إنترنت، أما المزامنة والمساعدون الأذكياء فيحتاجون إنترنت.", False),
+            ("rtl", "عربي بالكامل", "واجهة عربية من اليمين إلى اليسار بخط واضح، مع نسخة إنجليزية ومظهر فاتح وداكن.", False),
+            ("shield", "خصوصية وبلا إعلانات", "لا إعلانات ولا أدوات تتبّع. بياناتك مرتبطة بحسابك وتُحذف بحذفه، وتفاصيل ذلك في سياسة الخصوصية.", False),
         ],
         "h_how": "كيف يعمل", "how_sub": "ثلاث خطوات.",
         "steps": [("اختر لغاتك", "لغتك الأم ثم اللغة التي تريد تعلّمها."), ("ابدأ درساً", "كلمات وعبارات مع معانيها بلغتك، ثم تمارين قصيرة."), ("راجع كلماتك", "تعود إليك الكلمات في الوقت المناسب، وتتابع تقدّمك وسلسلة أيامك.")],
         "status_h": "حالة المشروع",
-        "status": "هذه نسخة مبكرة: المستويان A1 وA2 حالياً، وتسجيل الدخول تجريبي والبيانات محفوظة على جهازك فقط. مستويات أخرى وميزات إضافية في الخطة، دون وعد بموعد محدد.",
+        "status": "هذه نسخة مبكرة: المستويان A1 و A2 حالياً، وتسجيل الدخول بالبريد الإلكتروني مع مزامنة تقدّمك بين أجهزتك. الذكاء الاصطناعي والسبورة في طور التحسين، ومحتوى A2 لم يراجعه ناطقون أصليون بعد. مستويات أخرى وميزات إضافية في الخطة، دون وعد بموعد محدد.",
         "footer_priv": "سياسة الخصوصية", "contact": "التواصل",
         "rights": "© 2026 لغتي",
         "skip": "تخطَّ إلى المحتوى",
@@ -68,34 +71,34 @@ T = {
               "review": "المراجعة", "due": "6 كلمات مستحقة", "word": "الكلمة", "meaning": "المعنى", "apfel": "التفاحة",
               "o": [("أعِد", "الآن"), ("صعبة", "بعد يوم"), ("جيدة", "بعد يوم"), ("سهلة", "بعد 3 أيام")],
               "tabs": ["الرئيسية", "تعلّم", "المراجعة", "التقدم", "حسابي"]},
-        "priv_title": "سياسة الخصوصية", "priv_desc": "ما يحفظه تطبيق لغتي، وأين، وما لا يفعله: يعمل دون إنترنت وتبقى بياناتك على جهازك، بلا إعلانات ولا تتبّع.", "priv_back": "العودة إلى الصفحة الرئيسية", "priv_marker": "## العربية",
+        "priv_title": "سياسة الخصوصية", "priv_desc": "ما يجمعه لغتي (أندرويد والمتصفح)، وأين يُخزَّن، وما لا يفعله: بلا إعلانات ولا أدوات تتبّع، ويمكنك حذف حسابك وبياناتك في أي وقت.", "priv_back": "العودة إلى الصفحة الرئيسية", "priv_marker": "## العربية",
     },
     "en": {
         "lang": "en", "dir": "ltr", "base": "/en", "other": "/", "other_label": "العربية", "other_code": "ar",
         "title": "Lughati: learn languages in your own language",
-        "desc": "Lughati helps Arabic speakers learn German, English, Spanish, French and Turkish with short lessons and smart review. Works offline, no ads.",
-        "nav": [("#features", "Features"), ("#how", "How it works"), ("/en/privacy", "Privacy")],
+        "desc": "Lughati helps Arabic speakers learn German, English, Spanish, French and Turkish: short lessons, smart review, AI helpers and a whiteboard for explaining. On Android and in the browser, with no ads.",
+        "nav": [("#features", "Features"), ("#how", "How it works"), ("/app", "App"), ("/en/privacy", "Privacy")],
         "eyebrow": "Language learning, in Arabic first",
         "h1": "Learn a new language, in your own language",
         "lead": "Pick your language and the one you want to learn. Short lessons, exercises after each lesson, and word review at the right moment so you keep what you learn.",
-        "soon": "Coming soon to Google Play", "soon_note": "The app is being prepared for release. It is not in the store yet.",
+        "open": "Open the app", "soon": "Coming soon to Google Play", "soon_note": "It works in your browser now. The Android version is being prepared for release and is not in the store yet.",
         "more": "See the features",
         "illu": "The images above are illustrations of the app screens, not store screenshots.",
-        "f_h": "What is in the app", "f_sub": "Everything below is in the current version.",
+        "f_h": "What is in the app", "f_sub": "Everything below is in the current version, with a note where an account or internet is needed.",
         "features": [
             ("globe", "Six languages", "Arabic, German, English, Spanish, French and Turkish. Choose your own language and the one you learn.", False),
             ("book", "Twenty lessons per language", "A1 and A2 lessons with everyday words and phrases, and short exercises after each. You pass at 70% correct answers.", False),
-            ("repeat", "Smart review", "Words you learned come back after a day, then three days, then a week and so on, depending on how well you remember them.", True),
-            ("flame", "Daily streak", "Follow your streak of study days and your daily goal in minutes to keep the habit.", False),
-            ("rtl", "Fully Arabic", "A right-to-left Arabic interface in a clear typeface, with an English version.", False),
-            ("moon", "Light and dark", "Light and dark themes with checked contrast so text stays readable.", False),
-            ("wifi", "Works offline", "All lessons and exercises are on your device, so you can learn anywhere.", False),
-            ("shield", "Private, no ads", "No ads and no tracking, and your data never leaves your device.", False),
+            ("repeat", "Smart review and streak", "Words you learned come back after a day, then three days, then a week, depending on how well you remember them, and you follow your streak and daily goal.", True),
+            ("spark", "Six AI helpers", "A personal tutor, a conversation partner, a writing coach, smart quizzes, pronunciation practice and a learning planner. They need an account and internet, and their answers can contain mistakes.", False),
+            ("brush", "A whiteboard to explain", "Draw, write, add shapes and undo your last step. Your boards are saved on your device.", False),
+            ("device", "Android and browser", "Use Lughati on your phone or in any browser with the same account and progress. Android lessons work offline; sync and the AI helpers need internet.", False),
+            ("rtl", "Fully Arabic", "A right-to-left Arabic interface in a clear typeface, with an English version and light and dark themes.", False),
+            ("shield", "Private, no ads", "No ads and no tracking tools. Your data is tied to your account and deleted when you delete it; the privacy policy has the details.", False),
         ],
         "h_how": "How it works", "how_sub": "Three steps.",
         "steps": [("Choose your languages", "Your own language, then the one you want to learn."), ("Start a lesson", "Words and phrases with meanings in your language, then short exercises."), ("Review your words", "Words return at the right time, and you follow your progress and streak.")],
         "status_h": "Project status",
-        "status": "This is an early version: levels A1 and A2 for now, sign-in is a demo and your data is stored only on your device. More levels and features are planned, without a promised date.",
+        "status": "This is an early version: levels A1 and A2 for now, e-mail sign-in, and your progress syncs across your devices. The AI helpers and whiteboard are still being improved, and the A2 content has not yet been reviewed by native speakers. More levels and features are planned, without a promised date.",
         "footer_priv": "Privacy policy", "contact": "Contact",
         "rights": "© 2026 Lughati",
         "skip": "Skip to content",
@@ -105,7 +108,7 @@ T = {
               "review": "Review", "due": "6 words due", "word": "Word", "meaning": "Meaning", "apfel": "the apple",
               "o": [("Again", "Now"), ("Difficult", "in 1 day"), ("Good", "in 1 day"), ("Easy", "in 3 days")],
               "tabs": ["Home", "Learn", "Review", "Progress", "Profile"]},
-        "priv_title": "Privacy policy", "priv_desc": "What the Lughati app stores, where, and what it never does: it works offline, your data stays on your device, with no ads and no tracking.", "priv_back": "Back to home", "priv_marker": "## English",
+        "priv_title": "Privacy policy", "priv_desc": "What Lughati (Android and browser) collects, where it is stored, and what it never does: no ads, no tracking tools, and you can delete your account and data at any time.", "priv_back": "Back to home", "priv_marker": "## English",
     },
 }
 
@@ -179,13 +182,13 @@ def landing(k):
     ar_path, en_path = PATH_AR_HOME, PATH_EN_HOME
     feats = "".join(f'<div class="feat{" g" if g else ""}"><span class="ic">{icon(i)}</span><h3>{t}</h3><p>{d}</p></div>' for i, t, d, g in c["features"])
     steps = "".join(f"<li><h3>{t}</h3><p>{d}</p></li>" for t, d in c["steps"])
-    ld = '{"@context":"https://schema.org","@type":"MobileApplication","name":"%s","operatingSystem":"Android","applicationCategory":"EducationalApplication","description":"%s","inLanguage":["ar","en"]}' % ("لغتي (Lughati)", c["desc"].replace('"', "'"))
+    ld = '{"@context":"https://schema.org","@type":"WebApplication","name":"%s","operatingSystem":"Android, Web","applicationCategory":"EducationalApplication","description":"%s","inLanguage":["ar","en"]}' % ("لغتي (Lughati)", c["desc"].replace('"', "'"))
     return page_head(c, c["title"], c["desc"], ar_path, en_path, home) + f'''
 <body>
 <a class="skip" href="#main">{c["skip"]}</a>
 {header(c, home)}
 <div class="hero"><div><span class="eyebrow">{c["eyebrow"]}</span><h1>{c["h1"]}</h1><div class="swoosh" aria-hidden="true"></div><p class="lead">{c["lead"]}</p>
-<div class="cta-row"><span class="btn soon" role="note">{c["soon"]}</span><a class="btn ghost" href="#features">{c["more"]}</a></div><p class="soon-note">{c["soon_note"]}</p></div>
+<div class="cta-row"><a class="btn gold" href="/app">{c["open"]}</a><a class="btn ghost" href="#features">{c["more"]}</a></div><p class="soon-note"><span lang="{c["lang"]}">{c["soon"]}</span></p><p class="soon-note">{c["soon_note"]}</p></div>
 <div><div class="phones">{phones(c)}</div><p class="illu">{c["illu"]}</p></div></div></div></header>
 <main id="main">
 <section id="features"><div class="wrap"><h2>{c["f_h"]}</h2><p class="sub">{c["f_sub"]}</p><div class="grid">{feats}</div></div></section>

@@ -10,6 +10,13 @@ export const spacing = {
   xxxl: 48,
 } as const;
 
+/** Wide screens (browser tablet/desktop): content stays a readable centred column. */
+export const layout = {
+  contentMaxWidth: 720,
+  /** Width from which a screen may switch to a multi-column / side-navigation layout (Phase 3). */
+  wideBreakpoint: 900,
+} as const;
+
 export const radius = {
   sm: 8,
   md: 12,

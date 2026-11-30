@@ -20,5 +20,7 @@ export async function applyLanguagePreference(
   const locale = resolveLocale(preference, deviceLanguageCode);
   const direction = applyLayoutDirection(isRtlLocale(locale));
   await setUiLocale(locale);
+  // Web only (no `document` on native): keep <html lang> in step for screen readers and hyphenation.
+  if (typeof document !== 'undefined') document.documentElement.lang = locale;
   return { locale, direction };
 }

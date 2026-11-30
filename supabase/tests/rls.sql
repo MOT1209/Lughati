@@ -182,6 +182,23 @@ select pg_temp.must_fail('anon cannot read generated exercises', $s$select * fro
 select pg_temp.must_fail('anon cannot read the model registry', $s$select * from public.ai_model_registry$s$);
 reset role;
 
+-- 6c. Whiteboards are private to their owner.
+insert into public.whiteboards (user_id, id, title, doc) select b, 'bob-board', 'Bob', '{"v":1,"strokes":[]}'::jsonb from _ids;
+set local role authenticated;
+select pg_temp.login('aaaaaaaa-0000-4000-8000-000000000001');
+select pg_temp.must_affect('alice saves her board', $s$insert into public.whiteboards (user_id, id, title, lesson_id, doc) values ('aaaaaaaa-0000-4000-8000-000000000001','alice-board','Notes','de-a1-1','{"v":1,"strokes":[]}')$s$, 1);
+select pg_temp.must_affect('alice sees only her boards', $s$select * from public.whiteboards$s$, 1);
+select pg_temp.must_affect('alice updates her board', $s$update public.whiteboards set title = 'Renamed' where id = 'alice-board'$s$, 1);
+select pg_temp.must_affect('alice cannot touch Bob''s board', $s$update public.whiteboards set title = 'x' where id = 'bob-board'$s$, 0);
+select pg_temp.must_affect('alice cannot delete Bob''s board', $s$delete from public.whiteboards where id = 'bob-board'$s$, 0);
+select pg_temp.must_fail('alice cannot write a board for Bob', $s$insert into public.whiteboards (user_id, id, doc) values ('bbbbbbbb-0000-4000-8000-000000000002','forged','{}')$s$);
+select pg_temp.must_fail('a board document must be an object', $s$insert into public.whiteboards (user_id, id, doc) values ('aaaaaaaa-0000-4000-8000-000000000001','arr','[]')$s$);
+select pg_temp.must_fail('an oversized board is rejected', $s$insert into public.whiteboards (user_id, id, doc) values ('aaaaaaaa-0000-4000-8000-000000000001','big', jsonb_build_object('pad', repeat('x', 600000)))$s$);
+reset role;
+set local role anon;
+select pg_temp.must_fail('anon cannot read whiteboards', $s$select * from public.whiteboards$s$);
+reset role;
+
 -- 7. Account deletion removes the caller's data (cascade) and nobody else's.
 reset role;
 set local role authenticated;
@@ -192,6 +209,7 @@ do $$ begin
   if exists (select 1 from auth.users where id = 'aaaaaaaa-0000-4000-8000-000000000001') then raise exception 'FAILED: user not deleted'; end if;
   if exists (select 1 from public.quiz_attempts where user_id = 'aaaaaaaa-0000-4000-8000-000000000001') then raise exception 'FAILED: attempts survived deletion'; end if;
   if exists (select 1 from public.profiles where id = 'aaaaaaaa-0000-4000-8000-000000000001') then raise exception 'FAILED: profile survived deletion'; end if;
+  if exists (select 1 from public.whiteboards where user_id = 'aaaaaaaa-0000-4000-8000-000000000001') then raise exception 'FAILED: whiteboards survived deletion'; end if;
   if not exists (select 1 from public.quiz_attempts where user_id = 'bbbbbbbb-0000-4000-8000-000000000002') then raise exception 'FAILED: deletion touched another user'; end if;
 end $$;
 
