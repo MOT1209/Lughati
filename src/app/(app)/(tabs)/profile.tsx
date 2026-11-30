@@ -103,6 +103,7 @@ export default function Profile() {
         </View>
 
         <Button title={t('profile.openAi')} icon="sparkles-outline" onPress={() => router.push(ROUTES.ai)} />
+        <Button title={t('whiteboard.open')} icon="brush-outline" variant="secondary" onPress={() => router.push(ROUTES.whiteboard)} />
         <Button title={t('profile.openSettings')} icon="settings-outline" variant="secondary" onPress={() => router.push(ROUTES.settings)} />
         {isAdmin ? <Button title={t('profile.openAdmin')} icon="shield-checkmark-outline" variant="secondary" onPress={() => router.push(ROUTES.admin)} /> : null}
       </View>

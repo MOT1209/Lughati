@@ -10,6 +10,7 @@ export const ROUTES = {
   setupLanguages: '/setup-languages',
   settings: '/settings',
   ai: '/ai',
+  whiteboard: '/whiteboard',
   aiTutor: '/ai/tutor',
   aiSpeaking: '/ai/speaking',
   aiWriting: '/ai/writing',

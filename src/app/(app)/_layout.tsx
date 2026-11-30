@@ -67,6 +67,12 @@ export default function AppLayout() {
         <Stack.Screen name="ai/planner" options={{ title: t('ai.features.planner.title') }} />
       </Stack.Protected>
       <Stack.Protected guard={access.canSeeLearning}>
+        <Stack.Screen name="whiteboard/index" options={{ title: t('whiteboard.title') }} />
+      </Stack.Protected>
+      <Stack.Protected guard={access.canSeeLearning}>
+        <Stack.Screen name="whiteboard/[id]" options={{ title: t('whiteboard.title') }} />
+      </Stack.Protected>
+      <Stack.Protected guard={access.canSeeLearning}>
         <Stack.Screen name="settings" options={{ title: t('settings.title') }} />
       </Stack.Protected>
       {/* Reachable only from the admin button on Profile; the server re-checks the admin role on every call. */}

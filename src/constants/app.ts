@@ -6,6 +6,7 @@ export const STORAGE_KEYS = {
   vocabReviews: 'lughati.vocab-reviews.v1',
   syncMeta: 'lughati.sync-meta.v1',
   deviceId: 'lughati.device-id.v1',
+  whiteboards: 'lughati.whiteboards.v1',
 } as const;
 
 export const MIN_TOUCH_TARGET = 48;
