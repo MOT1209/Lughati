@@ -13,6 +13,7 @@ interface AuthState {
   signUp: (request: SignUpRequest) => Promise<SignUpOutcome>;
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
+  updatePassword: (password: string) => Promise<void>;
   resendVerification: (email: string) => Promise<void>;
   deleteAccount: () => Promise<void>;
 }
@@ -48,6 +49,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
   },
   signUp: (request) => getAuthService().signUp(request),
   requestPasswordReset: (email) => getAuthService().requestPasswordReset(email),
+  updatePassword: (password) => getAuthService().updatePassword(password),
   resendVerification: (email) => getAuthService().resendVerification(email),
   deleteAccount: () => getAuthService().deleteAccount(),
   signOut: async () => {

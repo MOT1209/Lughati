@@ -73,6 +73,11 @@ export class MockAuthService implements AuthService {
     this.failIfScripted(email);
   }
 
+  async updatePassword(password: string): Promise<void> {
+    await wait(this.latencyMs);
+    if (password.length < 8) throw new AuthError('weak_password');
+  }
+
   async resendVerification(email: string): Promise<void> {
     await wait(this.latencyMs);
     this.failIfScripted(email);

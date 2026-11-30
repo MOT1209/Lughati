@@ -76,6 +76,13 @@ export const en: Translation = {
       body: 'We sent a verification link to {{email}}. Open it, then sign in.',
       backToLogin: 'Go to sign in',
     },
+    reset: {
+      title: 'Set a new password',
+      subtitle: 'Choose a new password for your account.',
+      submit: 'Save password',
+      done: 'Your password was changed.',
+      continue: 'Continue',
+    },
     forgot: {
       link: 'Forgot your password?',
       title: 'Reset password',

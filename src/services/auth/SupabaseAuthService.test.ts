@@ -143,8 +143,17 @@ describe('SupabaseAuthService', () => {
     const service = new SupabaseAuthService(client);
     await service.requestPasswordReset(' a@b.co ');
     await service.resendVerification('a@b.co');
-    expect(resetPasswordForEmail).toHaveBeenCalledWith('a@b.co');
+    expect(resetPasswordForEmail).toHaveBeenCalledWith('a@b.co', { redirectTo: undefined }); // native: no web redirect
     expect(resend).toHaveBeenCalledWith({ type: 'signup', email: 'a@b.co' });
+  });
+
+  it('updatePassword calls updateUser and maps a failure', async () => {
+    const updateUser = jest.fn().mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: { code: 'weak_password', status: 422 } });
+    const { client } = fakeClient({ updateUser });
+    const service = new SupabaseAuthService(client);
+    await service.updatePassword('longenough1');
+    expect(updateUser).toHaveBeenCalledWith({ password: 'longenough1' });
+    await expect(service.updatePassword('x')).rejects.toMatchObject({ code: 'weak_password' });
   });
 
   it('deleteAccount calls the RPC, signs out locally and notifies listeners', async () => {

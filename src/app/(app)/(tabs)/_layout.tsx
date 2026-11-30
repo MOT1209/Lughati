@@ -1,8 +1,10 @@
 import { Tabs } from 'expo-router/js-tabs';
+import { useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Icon, type IconName } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
+import { layout } from '@/theme/tokens';
 import { fontFamilies } from '@/theme/typography';
 
 const tabs: { name: string; titleKey: 'tabs.home' | 'tabs.learn' | 'tabs.review' | 'tabs.progress' | 'tabs.profile'; icon: IconName }[] = [
@@ -18,14 +20,18 @@ const tabs: { name: string; titleKey: 'tabs.home' | 'tabs.learn' | 'tabs.review'
 export default function TabsLayout() {
   const { t } = useTranslation();
   const { colors } = useTheme();
+  // Wide windows (browser tablet/desktop): a side tab bar instead of one stretched across the bottom.
+  const wide = useWindowDimensions().width >= layout.wideBreakpoint;
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarPosition: wide ? 'left' : 'bottom',
+        tabBarVariant: wide ? 'material' : 'uikit',
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textSecondary,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
+        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border, borderColor: colors.border },
         tabBarLabelStyle: { fontFamily: fontFamilies.semibold, fontSize: 12 },
       }}
     >

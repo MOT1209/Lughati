@@ -25,6 +25,9 @@ class UnconfiguredAuthService implements AuthService {
   async requestPasswordReset(): Promise<void> {
     throw new AuthError('not_configured');
   }
+  async updatePassword(): Promise<void> {
+    throw new AuthError('not_configured');
+  }
   async resendVerification(): Promise<void> {
     throw new AuthError('not_configured');
   }

@@ -11,7 +11,11 @@ const root = path.resolve(__dirname, '..', 'dist');
 const TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.json': 'application/json' };
 const PORT = Number(process.env.SMOKE_PORT || 8099);
 
+// The production Content-Security-Policy from vercel.json is applied, so a violation shows up as a console error here.
+const csp = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'vercel.json'), 'utf8')).headers[0].headers.find((h) => h.key === 'Content-Security-Policy').value;
+
 const server = http.createServer((req, res) => {
+  res.setHeader('content-security-policy', csp);
   let file = path.join(root, decodeURIComponent(req.url.split('?')[0]));
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html'); // SPA fallback
   res.setHeader('content-type', TYPES[path.extname(file)] || 'application/octet-stream');

@@ -30,6 +30,8 @@ export default function AppLayout() {
         contentStyle: { backgroundColor: colors.background },
       }}
     >
+      {/* Landing page of the password-reset e-mail: the link signs the user in, whatever the profile state. */}
+      <Stack.Screen name="reset-password" options={{ title: t('auth.reset.title') }} />
       <Stack.Protected guard={access.canSeeLearning}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       </Stack.Protected>
