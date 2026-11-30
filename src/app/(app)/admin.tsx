@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { useState, type ReactNode } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Button, Card, EmptyState, ErrorState, LoadingState, Screen, Text } from '@/components/ui';
@@ -9,6 +9,7 @@ import { useAsyncData } from '@/hooks/useAsyncData';
 import { useTheme } from '@/hooks/useTheme';
 import { ADMIN_TASKS, AdminError, requireAdminApi, type AdminModel, type AdminRoute, type AdminUser } from '@/services/admin';
 import { isolateLtr } from '@/utils/bidi';
+import { showAlert } from '@/utils/dialog';
 
 type Tab = 'overview' | 'models' | 'users' | 'usage';
 const LIMIT_PRESETS = [10, 40, 100] as const;
@@ -161,7 +162,7 @@ function ModelsTab() {
   const api = requireAdminApi();
 
   const confirmFree = (m: AdminModel) =>
-    Alert.alert(t('admin.models.confirmTitle', { id: m.id }), t('admin.models.confirmBody'), [
+    showAlert(t('admin.models.confirmTitle', { id: m.id }), t('admin.models.confirmBody'), [
       { text: t('admin.models.cancel'), style: 'cancel' },
       { text: t('admin.models.confirm'), onPress: () => void run(() => api.upsertModel({ id: m.id, pricingTier: 'free', verified: true })) },
     ]);
@@ -296,7 +297,7 @@ function UsersTab() {
 
   const confirmBan = (u: AdminUser) => {
     if (u.banned) return void run(() => api.setUserBanned(u.id, false));
-    Alert.alert(t('admin.users.confirmBanTitle'), t('admin.users.confirmBanBody'), [
+    showAlert(t('admin.users.confirmBanTitle'), t('admin.users.confirmBanBody'), [
       { text: t('admin.models.cancel'), style: 'cancel' },
       { text: t('admin.users.ban'), style: 'destructive', onPress: () => void run(() => api.setUserBanned(u.id, true)) },
     ]);

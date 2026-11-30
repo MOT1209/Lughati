@@ -34,6 +34,7 @@ Expo SDK 58 postdates most model knowledge: before touching an Expo/RN API, chec
 - Jest runs in **`Asia/Riyadh` (UTC+3)**, set by `jest.global-setup.js` (setting `process.env.TZ` inside a test file has no effect). Calendar days come from `utils/day.ts` `dayOf` (local), never `toISOString().slice(0, 10)` (UTC).
 - **Release builds need the two `EXPO_PUBLIC_SUPABASE_*` variables** (EAS environment variables); without them the production bundle cannot sign in by design.
 - **No network in the cloud sandbox** for `*.supabase.co`, and for Expo's API/docs (`expo install`, `expo-doctor` schema check, docs.expo.dev fail); use `node_modules/expo/bundledNativeModules.json` for versions. `curl` to `*.vercel.app` is blocked too: use the Vercel MCP `web_fetch_vercel_url` to check the live site.
+- **Web build (`npm run export:web`, `npm run smoke:web`).** `react-native-web` + `output: single`. RN-web's `Alert.alert` does nothing: use `showAlert` from `utils/dialog` (browser `confirm` on web via `dialog.web.ts`). `expo-secure-store` is empty on web: `secureStorage.web.ts` uses localStorage. `<html dir/lang>` is set in `direction.ts`/`appLanguage.ts`. `Screen` clamps content to `layout.contentMaxWidth`. See `docs/WEB_*.md`; the web app must be deployed apart from `site/` (different CSP).
 - Cairo fonts are imported per weight (`@expo-google-fonts/cairo/400Regular`, …) so the bundle does not carry every weight.
 
 ## Architecture

@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { LessonQuiz } from '@/components/LessonQuiz';
@@ -22,6 +22,7 @@ import { localize } from '@/utils/localize';
 import { isolateTerm, meaningOf } from '@/utils/meaning';
 import { OPTIONS_PER_EXERCISE } from '@/utils/exercises';
 import { isPassed, lessonXp, PASS_RATIO, studyMinutesOf } from '@/utils/progression';
+import { showAlert } from '@/utils/dialog';
 
 type Step = 'intro' | 'quiz' | 'practice' | 'listening' | 'summary';
 
@@ -56,7 +57,7 @@ export default function LessonScreen() {
   // Leaving mid-quiz (header back, Android back, a swipe) would drop every answer given so far,
   // so ask first. Other steps have nothing unsaved and leave without a prompt.
   usePreventRemove(step === 'quiz' && !leaving, ({ repeat }) => {
-    Alert.alert(t('lesson.leaveTitle'), t('lesson.leaveMessage'), [
+    showAlert(t('lesson.leaveTitle'), t('lesson.leaveMessage'), [
       { text: t('lesson.stay'), style: 'cancel' },
       {
         text: t('lesson.leaveConfirm'),

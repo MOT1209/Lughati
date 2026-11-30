@@ -50,6 +50,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "export:web": "expo export --platform web",
+    "smoke:web": "node scripts/web-smoke.js",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.functions.json",
     "test": "jest",

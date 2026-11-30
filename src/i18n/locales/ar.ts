@@ -5,6 +5,9 @@ export const ar = {
     name: 'لغتي',
   },
   common: {
+    notFoundTitle: 'الصفحة غير موجودة',
+    notFoundMessage: 'هذه الصفحة غير موجودة أو تم نقلها.',
+    notFoundAction: 'العودة إلى البداية',
     continue: 'متابعة',
     skip: 'تخطي',
     next: 'التالي',

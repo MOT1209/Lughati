@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { OptionButton, type OptionState } from '@/components/OptionButton';
@@ -10,6 +10,7 @@ import { useTheme } from '@/hooks/useTheme';
 import type { Exercise, LanguageCode, LessonResult, Vocabulary } from '@/types';
 import { answer, initialSession, isFinished, next } from '@/utils/lessonSession';
 import { isolateTerm, meaningOf } from '@/utils/meaning';
+import { showAlert } from '@/utils/dialog';
 
 interface LessonQuizProps {
   exercises: Exercise[];
@@ -49,8 +50,8 @@ export function LessonQuiz({ exercises, words, source, onFinish }: LessonQuizPro
 
   const onNext = () => {
     if (isLast) {
-      // Confirm before finishing the lesson; RN has no window.confirm, so use Alert.alert.
-      Alert.alert(
+      // Confirm before finishing the lesson; showAlert maps to the browser's confirm on web.
+      showAlert(
         t('lesson.finishTitle'),
         t('lesson.finishConfirmation'),
         [

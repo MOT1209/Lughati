@@ -6,6 +6,9 @@ export const en: Translation = {
     name: 'Lughati',
   },
   common: {
+    notFoundTitle: 'Page not found',
+    notFoundMessage: 'This page does not exist or has moved.',
+    notFoundAction: 'Back to start',
     continue: 'Continue',
     skip: 'Skip',
     next: 'Next',
