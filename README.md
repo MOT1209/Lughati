@@ -7,7 +7,7 @@
 **تطبيق لتعلّم اللغات، مبنيٌّ للناطقين بالعربية**
 *Learn languages, purpose-built for Arabic speakers*
 
-🌐 **[الموقع · Website](https://lughati-sigma.vercel.app)** · [الخصوصية](https://lughati-sigma.vercel.app/privacy)
+🌐 **[الموقع · Website](https://lughati-king.vercel.app)** · [الخصوصية](https://lughati-king.vercel.app/privacy)
 
 <br/>
 
@@ -210,7 +210,7 @@ registerAIProvider(provider)     // مزوّد ذكاء اصطناعي
 
 موقع ثابت بالعربية والإنجليزية (صفحة تعريفية + سياسة الخصوصية) في `site/`، يُولَّد بـ `python3 scripts/build-site.py` ويقرأ نص الخصوصية من `docs/store/privacy-policy.md` (مصدر واحد).
 خط Cairo مستضاف ذاتياً فلا طلبات لجهات خارجية ولا تتبّع. منشور على Vercel من مجلد `site/` ويتحدّث تلقائياً عند الدمج في `main`:
-**https://lughati-sigma.vercel.app** · [الخصوصية](https://lughati-sigma.vercel.app/privacy)
+**https://lughati-king.vercel.app** · [الخصوصية](https://lughati-king.vercel.app/privacy)
 
 ---
 
