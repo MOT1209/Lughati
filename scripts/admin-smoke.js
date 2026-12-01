@@ -12,6 +12,9 @@ const PORT = Number(process.env.ADMIN_SMOKE_PORT || 8095);
 const TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
 const cfg = fs.readFileSync(path.join(root, 'admin', 'config.js'), 'utf8');
 const SUPABASE = /url:\s*'([^']+)'/.exec(cfg)[1];
+// The production Content-Security-Policy of /admin, so a violation shows up as a console error.
+const vercel = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+const ADMIN_CSP = vercel.headers.find((h) => h.source.startsWith('/admin')).headers.find((h) => h.key === 'Content-Security-Policy').value;
 
 const now = Date.now();
 const iso = (msAgo) => new Date(now - msAgo).toISOString();
@@ -26,8 +29,8 @@ const fixtures = {
 function adminReply(body) {
   switch (body.admin) {
     case 'whoami': return { admin: true, id: 'admin-1' };
-    case 'overview': return { totalUsers: 3, activeUsers7d: 2, requests24h: 4, requests7d: 9, byStatus24h: { ok: 3, unavailable: 1 }, byModel7d: { alpha: { requests: 7, inputTokens: 900, outputTokens: 400 } }, byFeature7d: { tutor: 6, quiz: 3 }, truncated: false };
-    case 'models.list': return { models: fixtures.models, routing: fixtures.routing };
+    case 'overview': return { totalUsers: 3, activeUsers7d: 2, requests24h: 4, requests7d: 9, byStatus24h: { ok: 3, unavailable: 1 }, byModel7d: { alpha: { requests: 7, inputTokens: 900, outputTokens: 400 } }, byFeature7d: { tutor: 6, quiz: 3 }, truncated: false, daily30d: Array.from({ length: 30 }, (_, i) => ({ date: iso((29 - i) * 864e5).slice(0, 10), requests: i % 5, errors: i % 7 === 0 ? 1 : 0 })), errorRate7d: 0.11, inputTokens7d: 900, outputTokens7d: 400, generatedAt: iso(0) };
+    case 'models.list': return { models: fixtures.models, routing: fixtures.routing, stats: { alpha: { requests: 10, failures: 1, avgDurationMs: 640 } } };
     case 'routing.set': {
       const r = fixtures.routing.find((x) => x.task === body.route.task);
       Object.assign(r, body.route);
@@ -44,6 +47,7 @@ const server = http.createServer((req, res) => {
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   if (!fs.existsSync(file)) file = path.join(root, 'admin', 'index.html');
   res.setHeader('content-type', TYPES[path.extname(file)] || 'application/octet-stream');
+  if (req.url.startsWith('/admin')) res.setHeader('content-security-policy', ADMIN_CSP);
   fs.createReadStream(file).pipe(res);
 });
 
@@ -78,6 +82,7 @@ async function main() {
       check(true, `${name}: signs in and opens the #models tab from the URL`);
 
       const disabledChip = await page.locator('section.card', { hasText: 'المعلّم' }).or(page.locator('section.card', { hasText: 'tutor' })).first().locator('button.chip:disabled').count();
+      if (process.env.ADMIN_SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.ADMIN_SMOKE_SHOTS, `${name}-models.png`), fullPage: true });
       check(disabledChip >= 1, `${name}: the model used in the other slot is disabled`);
       const toggles = page.locator('button.toggle');
       check((await toggles.count()) === 6, `${name}: one free-only switch per feature`);
@@ -86,12 +91,38 @@ async function main() {
       await page.waitForTimeout(300);
       check((await page.locator('button.toggle').first().getAttribute('aria-pressed')) === 'false', `${name}: the switch flips`);
 
-      await page.getByRole('tab', { name: 'المستخدمون' }).or(page.getByRole('button', { name: 'المستخدمون' })).first().click();
+      check((await page.locator('.note.warn', { hasText: 'تنبيه التوجيه' }).count()) === 1, `${name}: warns that a primary model is down`);
+      check((await page.locator('.toast').count()) >= 1, `${name}: a toast confirms the change`);
+      check((await page.locator('#toasts[aria-live=polite]').count()) === 1, `${name}: toasts live in an aria-live region`);
+      await page.fill('input[type=search]', 'gam');
+      check((await page.locator('section.card h3', { hasText: 'gamma' }).count()) === 1 && (await page.locator('section.card h3', { hasText: 'alpha' }).count()) === 0, `${name}: model search filters the list`);
+
+      // keyboard: tablist with arrow keys (RTL: ArrowLeft = next)
+      await page.focus('#tab-models');
+      await page.keyboard.press('ArrowLeft');
       await page.waitForTimeout(300);
+      check((await page.getAttribute('#tab-users', 'aria-selected')) === 'true', `${name}: arrow keys move between tabs`);
       check(page.url().endsWith('#users'), `${name}: the tab is kept in the URL hash`);
       await page.reload();
       await page.waitForSelector('text=learner@example.com', { timeout: 5000 });
       check(true, `${name}: reload restores the users tab`);
+      check((await page.locator('nav[aria-label="الصفحات"]').count()) === 0, `${name}: no pagination for a single page`);
+      await page.getByRole('button', { name: 'تفاصيل الاستهلاك' }).click();
+      await page.waitForSelector('text=رجوع إلى المستخدمين', { timeout: 5000 });
+      check(true, `${name}: opens a user's usage details`);
+
+      await page.click('#tab-overview');
+      await page.waitForSelector('svg.chart', { timeout: 5000 });
+      check((await page.locator('svg.chart rect').count()) > 0, `${name}: overview draws the daily chart`);
+      check((await page.locator('.stat').count()) === 6, `${name}: overview shows six figures`);
+      if (process.env.ADMIN_SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.ADMIN_SMOKE_SHOTS, `${name}-overview.png`), fullPage: true });
+
+      await page.click('#tab-usage');
+      await page.waitForSelector('table', { timeout: 5000 });
+      await page.locator('tr.click').first().click();
+      check((await page.locator('tr.detail', { hasText: 'beta: auth (HTTP 401)' }).count()) === 1, `${name}: clicking a log row shows the failure reason`);
+      const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تصدير CSV' }).click()]);
+      check(/lughati-usage-.*\.csv$/.test(download.suggestedFilename()), `${name}: exports CSV`);
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
       check(!overflow, `${name}: no horizontal scrolling`);

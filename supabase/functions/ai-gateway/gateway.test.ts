@@ -1,4 +1,5 @@
 import { compareWords } from './diff.ts';
+import { aggregateModelStats, aggregateUsage } from './usageStats.ts';
 import { callerFromUser, handleRequest, type Deps, type GatewayEnv } from './handler.ts';
 import { chat, ProviderError } from './provider.ts';
 import { isUsable, MAX_ATTEMPTS, planAttempts } from './registry.ts';
@@ -152,6 +153,8 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     limits: new Map<string, number>(),
     banned: new Set<string>(),
     roles: new Map<string, string>(),
+    lastFilter: undefined as unknown,
+    lastQuery: undefined as string | undefined,
   };
   (['tutor', 'speaking', 'writing', 'quiz', 'pronunciation', 'planner'] as Feature[]).forEach((f) => s.routes.set(f, { task: f, primaryModel: 'a', fallbackModel: 'b', allowPaid: false, maxOutputTokens: 600, ...routes[f] }));
   const store: Store = {
@@ -182,9 +185,10 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     cachePut: async (k, _c, content) => void s.cache.set(k, content),
     upsertModel: async (p: AdminModelPatch, verifiedAt) => { const m = s.models.get(p.id) ?? model(p.id, { enabled: false, verifiedAt: null, pricingTier: 'unknown' }); s.models.set(p.id, { ...m, ...(p.pricingTier ? { pricingTier: p.pricingTier } : {}), ...(p.enabled !== undefined ? { enabled: p.enabled } : {}), ...(verifiedAt ? { verifiedAt } : {}) }); },
     setRoute: async (p: AdminRoutePatch) => void s.routes.set(p.task, { ...s.routes.get(p.task)!, ...p } as TaskRoute),
-    usageOverview: async () => ({ totalUsers: 3, activeUsers7d: 2, requests24h: s.logs.length, requests7d: s.logs.length, byStatus24h: {}, byModel7d: {}, byFeature7d: {}, truncated: false }),
-    recentUsage: async (limit) => s.logs.slice(-limit).map((l) => ({ id: l.id, userId: l.user, feature: l.feature, modelId: l.model ?? null, pricingTier: l.tier ?? null, status: l.status, errorCode: l.code ?? null, errorDetail: l.detail ?? null, userEmail: null, inputTokens: l.inT ?? 0, outputTokens: l.outT ?? 0, durationMs: null, createdAt: NOW.toISOString() })),
-    listUsers: async () => [],
+    usageOverview: async () => ({ totalUsers: 3, activeUsers7d: 2, requests24h: s.logs.length, requests7d: s.logs.length, byStatus24h: {}, byModel7d: {}, byFeature7d: {}, truncated: false, daily30d: [], errorRate7d: 0, inputTokens7d: 0, outputTokens7d: 0, generatedAt: NOW.toISOString() }),
+    modelStats: async () => ({ a: { requests: 2, failures: 1, avgDurationMs: 300 } }),
+    recentUsage: async (limit, filter) => { s.lastFilter = filter; return s.logs.filter((l) => !filter?.feature || l.feature === filter.feature).slice(-limit).map((l) => ({ id: l.id, userId: l.user, feature: l.feature, modelId: l.model ?? null, pricingTier: l.tier ?? null, status: l.status, errorCode: l.code ?? null, errorDetail: l.detail ?? null, userEmail: null, inputTokens: l.inT ?? 0, outputTokens: l.outT ?? 0, durationMs: null, createdAt: NOW.toISOString() })); },
+    listUsers: async (_p, _pp, _n, query) => { s.lastQuery = query; return []; },
     setUserLimit: async (id, n) => void (n === null ? s.limits.delete(id) : s.limits.set(id, n)),
     setUserBanned: async (id, banned) => void (banned ? s.banned.add(id) : s.banned.delete(id)),
     getUserRole: async (id) => s.roles.get(id) ?? null,
@@ -433,6 +437,43 @@ describe('gateway: routing rules', () => {
     expect(await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', fallbackModel: 'a' } }, caller: adminCaller }, d)).toMatchObject({ status: 400 });
     expect(s.routes.get('quiz')).toMatchObject({ primaryModel: 'a', fallbackModel: 'b' });
     expect((await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', fallbackModel: null } }, caller: adminCaller }, d)).status).toBe(200);
+  });
+});
+
+describe('admin statistics (pure)', () => {
+  const at = (hoursAgo: number) => new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString();
+  const row = (hoursAgo: number, status: string, model: string | null = 'a', tokens: [number, number] = [10, 5], ms: number | null = 200) => ({ user_id: hoursAgo > 100 ? 'u2' : 'u1', feature: 'tutor', model_id: model, status, input_tokens: tokens[0], output_tokens: tokens[1], duration_ms: ms, created_at: at(hoursAgo) });
+  it('counts requests, errors, tokens and a 30-day series; rate limits and cache hits are not requests', () => {
+    const o = aggregateUsage([row(1, 'ok'), row(2, 'unavailable'), row(3, 'rate_limited', null, [0, 0]), row(4, 'cache_hit', null, [0, 0]), row(50, 'ok'), row(400, 'ok')], NOW, false);
+    expect(o).toMatchObject({ requests24h: 2, requests7d: 3, inputTokens7d: 30, outputTokens7d: 15, activeUsers7d: 1 });
+    expect(o.errorRate7d).toBeCloseTo(1 / 3);
+    expect(o.daily30d).toHaveLength(30);
+    expect(o.daily30d.reduce((n, d) => n + d.requests, 0)).toBe(4);
+    expect(o.daily30d.reduce((n, d) => n + d.errors, 0)).toBe(1);
+    expect(o.daily30d.at(-1)!.date).toBe(NOW.toISOString().slice(0, 10));
+  });
+  it('model statistics: failures are anything but ok, latency is the mean of known durations', () => {
+    expect(aggregateModelStats([row(1, 'ok', 'a', [1, 1], 100), row(1, 'error', 'a', [1, 1], 300), row(1, 'ok', 'a', [1, 1], null), row(1, 'ok', null)])).toEqual({ a: { requests: 3, failures: 1, avgDurationMs: 200 } });
+  });
+});
+
+describe('gateway: admin filters and search', () => {
+  const adminCaller = { id: OTHER, role: 'admin' };
+  it('validates usage filters and passes them to the store', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    expect((await handleRequest({ body: { admin: 'usage.recent', filter: { feature: 'tutor', status: 'ok', from: '2026-11-01' } }, caller: adminCaller }, d)).status).toBe(200);
+    expect(s.lastFilter).toMatchObject({ feature: 'tutor', status: 'ok', from: '2026-11-01T00:00:00.000Z' });
+    for (const bad of [{ feature: 'x' }, { status: 'weird' }, { modelId: 'BAD ID' }, { userId: 'nope' }, { from: 'not a date' }, 'x']) {
+      expect((await handleRequest({ body: { admin: 'usage.recent', filter: bad }, caller: adminCaller }, d)).status).toBe(400);
+    }
+  });
+  it('searches users by e-mail and lists models with their statistics', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    await handleRequest({ body: { admin: 'users.list', query: '  Learner@ ' }, caller: adminCaller }, d);
+    expect(s.lastQuery).toBe('Learner@');
+    expect((await handleRequest({ body: { admin: 'models.list' }, caller: adminCaller }, d)).body).toMatchObject({ stats: { a: { failures: 1 } } });
   });
 });
 

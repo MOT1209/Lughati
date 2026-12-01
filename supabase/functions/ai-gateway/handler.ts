@@ -278,7 +278,7 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
   const { store } = deps;
   switch (body.admin) {
     case 'models.list':
-      return reply(200, { models: await store.listModels(), routing: await store.listRouting() });
+      return reply(200, { models: await store.listModels(), routing: await store.listRouting(), stats: await store.modelStats(deps.now()) });
     case 'models.upsert': {
       const patch = parseModelPatch(body.model);
       if (!patch) return fail(400, 'invalid_request');
@@ -318,12 +318,15 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
     case 'overview':
       return reply(200, await store.usageOverview(deps.now()));
     case 'usage.recent': {
-      const limit = typeof body.limit === 'number' && Number.isInteger(body.limit) ? Math.min(Math.max(body.limit, 1), 200) : 50;
-      return reply(200, { rows: await store.recentUsage(limit) });
+      const limit = typeof body.limit === 'number' && Number.isInteger(body.limit) ? Math.min(Math.max(body.limit, 1), 500) : 50;
+      const filter = parseUsageFilter(body.filter);
+      if (!filter) return fail(400, 'invalid_request');
+      return reply(200, { rows: await store.recentUsage(limit, filter) });
     }
     case 'users.list': {
       const page = typeof body.page === 'number' && Number.isInteger(body.page) && body.page >= 1 && body.page <= 1000 ? body.page : 1;
-      return reply(200, { page, perPage: USERS_PER_PAGE, users: await store.listUsers(page, USERS_PER_PAGE, deps.now()) });
+      const query = typeof body.query === 'string' ? body.query.trim().slice(0, 120) : '';
+      return reply(200, { page, perPage: USERS_PER_PAGE, users: await store.listUsers(page, USERS_PER_PAGE, deps.now(), query || undefined) });
     }
     case 'users.setLimit': {
       const id = typeof body.userId === 'string' && UUID.test(body.userId) ? body.userId : null;
@@ -349,6 +352,37 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
 }
 
 const USERS_PER_PAGE = 50;
+const LOG_STATUSES = ['reserved', 'ok', 'error', 'rate_limited', 'invalid', 'unavailable', 'cache_hit'];
+
+/** Validates usage-log filters; undefined means "no filter", anything malformed rejects the request. */
+function parseUsageFilter(raw: unknown): import('./store.ts').UsageFilter | null {
+  if (raw === undefined || raw === null) return {};
+  if (!isObj(raw)) return null;
+  const f: import('./store.ts').UsageFilter = {};
+  if (raw.feature !== undefined) {
+    if (!FEATURES.includes(raw.feature as Feature)) return null;
+    f.feature = raw.feature as string;
+  }
+  if (raw.modelId !== undefined) {
+    if (typeof raw.modelId !== 'string' || !ID.test(raw.modelId)) return null;
+    f.modelId = raw.modelId;
+  }
+  if (raw.status !== undefined) {
+    if (typeof raw.status !== 'string' || !LOG_STATUSES.includes(raw.status)) return null;
+    f.status = raw.status;
+  }
+  if (raw.userId !== undefined) {
+    if (typeof raw.userId !== 'string' || !UUID.test(raw.userId)) return null;
+    f.userId = raw.userId;
+  }
+  for (const key of ['from', 'to'] as const) {
+    if (raw[key] !== undefined) {
+      if (typeof raw[key] !== 'string' || Number.isNaN(Date.parse(raw[key] as string))) return null;
+      f[key] = new Date(raw[key] as string).toISOString();
+    }
+  }
+  return f;
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function listProviderModels(deps: Deps): Promise<Set<string> | null> {

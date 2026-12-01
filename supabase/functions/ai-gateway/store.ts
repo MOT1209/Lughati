@@ -37,6 +37,28 @@ export interface UsageOverview {
   byFeature7d: Record<string, number>;
   /** True when the 7-day window held more rows than the aggregation cap, so the figures are a lower bound. */
   truncated: boolean;
+  /** One entry per UTC day for the last 30 days, oldest first. */
+  daily30d: { date: string; requests: number; errors: number }[];
+  /** Share of counted requests in the last 7 days that did not end 'ok' (0..1). */
+  errorRate7d: number;
+  inputTokens7d: number;
+  outputTokens7d: number;
+  generatedAt: string;
+}
+
+export interface ModelStats {
+  requests: number;
+  failures: number;
+  avgDurationMs: number | null;
+}
+
+export interface UsageFilter {
+  feature?: string;
+  modelId?: string;
+  status?: string;
+  userId?: string;
+  from?: string;
+  to?: string;
 }
 
 export interface UsageRow {
@@ -89,8 +111,11 @@ export interface Store {
   upsertModel(patch: AdminModelPatch, verifiedAt: string | null): Promise<void>;
   setRoute(patch: AdminRoutePatch): Promise<void>;
   usageOverview(now: Date): Promise<UsageOverview>;
-  recentUsage(limit: number): Promise<UsageRow[]>;
-  listUsers(page: number, perPage: number, now: Date): Promise<AdminUser[]>;
+  /** Per registry model over the last 7 days: request count, failures and mean latency. */
+  modelStats(now: Date): Promise<Record<string, ModelStats>>;
+  recentUsage(limit: number, filter?: UsageFilter): Promise<UsageRow[]>;
+  /** `query` filters by e-mail substring (case-insensitive). */
+  listUsers(page: number, perPage: number, now: Date, query?: string): Promise<AdminUser[]>;
   /** null removes the per-user override (the global default applies again). */
   setUserLimit(userId: string, dailyRequests: number | null): Promise<void>;
   setUserBanned(userId: string, banned: boolean): Promise<void>;

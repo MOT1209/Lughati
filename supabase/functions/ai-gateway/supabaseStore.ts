@@ -1,8 +1,9 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import type { ExerciseItem } from './schemas.ts';
-import type { AdminModelPatch, AdminRoutePatch, AdminUser, Store, StoredExercise, UsageOverview, UsageRow } from './store.ts';
+import type { AdminModelPatch, AdminRoutePatch, AdminUser, ModelStats, Store, StoredExercise, UsageFilter, UsageOverview, UsageRow } from './store.ts';
 import type { ExerciseType, Feature, LearnerContext, RegistryModel, TaskRoute } from './types.ts';
+import { aggregateModelStats, aggregateUsage, type UsageStatRow } from './usageStats.ts';
 
 type Row = Record<string, unknown>;
 const must = <T>(r: { data: T; error: unknown }): T => {
@@ -148,37 +149,27 @@ export function createSupabaseStore(db: SupabaseClient): Store {
       must(await db.from('ai_task_routing').upsert(row, { onConflict: 'task' }));
     },
     async usageOverview(now: Date): Promise<UsageOverview> {
-      const CAP = 10_000;
-      const since7 = new Date(now.getTime() - 7 * 86_400_000).toISOString();
-      const since24 = now.getTime() - 86_400_000;
-      const rows = must(await db.from('ai_usage_logs').select('user_id, feature, model_id, status, input_tokens, output_tokens, created_at').gte('created_at', since7).order('id', { ascending: false }).limit(CAP + 1)) as Row[];
-      const out: UsageOverview = { totalUsers: 0, activeUsers7d: 0, requests24h: 0, requests7d: 0, byStatus24h: {}, byModel7d: {}, byFeature7d: {}, truncated: rows.length > CAP };
-      const active = new Set<string>();
-      for (const r of rows.slice(0, CAP)) {
-        const status = r.status as string;
-        active.add(r.user_id as string);
-        const counted = status !== 'rate_limited' && status !== 'cache_hit';
-        if (counted) out.requests7d += 1;
-        out.byFeature7d[r.feature as string] = (out.byFeature7d[r.feature as string] ?? 0) + 1;
-        const model = r.model_id as string | null;
-        if (model) {
-          const m = (out.byModel7d[model] ??= { requests: 0, inputTokens: 0, outputTokens: 0 });
-          m.requests += 1;
-          m.inputTokens += (r.input_tokens as number) ?? 0;
-          m.outputTokens += (r.output_tokens as number) ?? 0;
-        }
-        if (new Date(r.created_at as string).getTime() >= since24) {
-          out.byStatus24h[status] = (out.byStatus24h[status] ?? 0) + 1;
-          if (counted) out.requests24h += 1;
-        }
-      }
-      out.activeUsers7d = active.size;
+      const CAP = 20_000;
+      const since30 = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+      const rows = must(await db.from('ai_usage_logs').select('user_id, feature, model_id, status, input_tokens, output_tokens, created_at').gte('created_at', since30).order('id', { ascending: false }).limit(CAP + 1)) as unknown as UsageStatRow[];
       const users = await db.auth.admin.listUsers({ page: 1, perPage: 1 });
-      out.totalUsers = (users.data as { total?: number } | null)?.total ?? users.data?.users?.length ?? 0;
-      return out;
+      const totalUsers = (users.data as { total?: number } | null)?.total ?? users.data?.users?.length ?? 0;
+      return { totalUsers, ...aggregateUsage(rows.slice(0, CAP), now, rows.length > CAP) };
     },
-    async recentUsage(limit: number): Promise<UsageRow[]> {
-      const rows = must(await db.from('ai_usage_logs').select('*').order('id', { ascending: false }).limit(limit)) as Row[];
+    async modelStats(now: Date): Promise<Record<string, ModelStats>> {
+      const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+      const rows = must(await db.from('ai_usage_logs').select('model_id, status, duration_ms').gte('created_at', since).not('model_id', 'is', null).limit(20_000)) as unknown as UsageStatRow[];
+      return aggregateModelStats(rows);
+    },
+    async recentUsage(limit: number, f: UsageFilter = {}): Promise<UsageRow[]> {
+      let q = db.from('ai_usage_logs').select('*');
+      if (f.feature) q = q.eq('feature', f.feature);
+      if (f.modelId) q = q.eq('model_id', f.modelId);
+      if (f.status) q = q.eq('status', f.status);
+      if (f.userId) q = q.eq('user_id', f.userId);
+      if (f.from) q = q.gte('created_at', f.from);
+      if (f.to) q = q.lte('created_at', f.to);
+      const rows = must(await q.order('id', { ascending: false }).limit(limit)) as Row[];
       const emails = new Map<string, string>();
       const listed = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
       for (const u of listed.data?.users ?? []) if (u.email) emails.set(u.id, u.email);
@@ -198,10 +189,12 @@ export function createSupabaseStore(db: SupabaseClient): Store {
         createdAt: r.created_at as string,
       }));
     },
-    async listUsers(page: number, perPage: number, now: Date): Promise<AdminUser[]> {
-      const listed = await db.auth.admin.listUsers({ page, perPage });
+    async listUsers(page: number, perPage: number, now: Date, query?: string): Promise<AdminUser[]> {
+      // The Auth admin API has no e-mail search: a search scans up to 1000 accounts and filters here.
+      const listed = query ? await db.auth.admin.listUsers({ page: 1, perPage: 1000 }) : await db.auth.admin.listUsers({ page, perPage });
       if (listed.error) throw new Error('db_error');
-      const users = listed.data.users;
+      const needle = (query ?? '').toLowerCase();
+      const users = needle ? listed.data.users.filter((u) => (u.email ?? '').toLowerCase().includes(needle)).slice(0, perPage) : listed.data.users;
       const ids = users.map((u) => u.id);
       const limits = new Map<string, number>();
       const used = new Map<string, number>();
