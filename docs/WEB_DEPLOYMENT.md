@@ -14,6 +14,7 @@
 4. للذكاء الاصطناعي من المتصفح: `supabase secrets set AI_ALLOWED_ORIGINS=https://lughati-king.vercel.app` ثم `supabase functions deploy ai-gateway` (انظر `AI_DEPLOYMENT.md`).
 
 ## سلوك الفشل وطريقة الفحص
+- `scripts/check-web-env.js` يعمل قبل التصدير: في نشر **الإنتاج** على Vercel يُفشل البناء إن غاب أحد المتغيرين أو كان عنوان URL بمسار/مسافات أو كان المفتاح `service_role`، ويكتب السبب في سجل البناء (دون طباعة القيم). في غير ذلك يكتفي بتحذير.
 - فشل البناء في Vercel لا يستبدل نشر الإنتاج الحالي (يبقى الموقع القديم حياً). ادفع الفرع أولاً وافحص **رابط المعاينة (Preview)** قبل الدمج في `main`؛ الدمج في `main` ينشر الإنتاج تلقائياً.
 - محلياً: `npm run export:web && npm run smoke:web` (يخدم `site/app` تحت `/app` ويطبّق CSP الإنتاج).
 
