@@ -7,7 +7,10 @@
 - `site/vercel.json` (الجذر = `site`، كما في المشروع الحالي): `installCommand: cd .. && npm ci`، `buildCommand: cd .. && npm run export:web`، `outputDirectory: .`، إعادة كتابة `/app/*` إلى `/app/index.html` (SPA)، ورؤوس أمان **بسياسة CSP لكل جزء**: صفحات الموقع (بلا اتصال خارجي)، `/admin` (Supabase فقط)، `/app` (نفس الأصل + `*.supabase.co`، بلا سكربتات خارجية). لا يُطبَّق أكثر من CSP على أي صفحة.
 - `vercel.json` في جذر المستودع نسخة مطابقة لحالة ضبط **Root Directory = `.`** (اختبار `vercelConfig.test.ts` يضمن تطابق الرؤوس وإعادة الكتابة).
 
-## ما يجب ضبطه في Vercel (مرة واحدة، يدوياً)
+## إعداد Supabase العام
+عنوان المشروع ومفتاحه العام (publishable) محفوظان في `scripts/web-public-config.json` ويستعملهما `npm run export:web` حين لا تضبط Vercel المتغيرين؛ متغيرات Vercel إن وُجدت تتقدّم عليهما. المفتاح العام آمن في المستودع بالتصميم (يُدمج في كل نسخة، وRLS يحمي البيانات). لا يوضع هناك `service_role`/`sb_secret` أبداً (الفحص يرفضه).
+
+## ما يجب ضبطه في Vercel (اختياري الآن)
 1. **Settings → Environment Variables** (Production + Preview): `EXPO_PUBLIC_SUPABASE_URL` و`EXPO_PUBLIC_SUPABASE_ANON_KEY` (مفتاح anon/publishable العام فقط؛ لا `service_role`). بدونهما يُبنى التطبيق لكن **تسجيل الدخول يفشل بالتصميم** (`UnconfiguredAuthService`).
 2. **Settings → General → "Include source files outside of the Root Directory in the Build Step"**: مفعّل (الافتراضي) لأن البناء يعمل من `site` ويصعد إلى `..`. إن عُطّل فغيّر Root Directory إلى `.` (يلتقط `vercel.json` الجذري).
 3. **Supabase → Authentication → URL Configuration:** أضف `https://lughati-king.vercel.app/app/**` (وأي نطاق مخصص لاحقاً) إلى Redirect URLs، واجعل Site URL مناسباً. بدونها لا تعمل روابط الاسترجاع/التحقق على الويب.
