@@ -38,6 +38,11 @@ function adminReply(body) {
     }
     case 'users.list': return { page: 1, perPage: 50, users: [{ id: '11111111-1111-4111-8111-111111111111', email: 'learner@example.com', createdAt: iso(864e5), lastSignInAt: iso(36e5), banned: false, isAdmin: false, requests24h: 2, dailyLimit: null }] };
     case 'usage.recent': return { rows: [{ id: 1, userId: 'u', userEmail: 'learner@example.com', feature: 'tutor', modelId: 'beta', pricingTier: 'free', status: 'unavailable', errorCode: 'provider_failed', errorDetail: 'beta: auth (HTTP 401)', inputTokens: 0, outputTokens: 0, durationMs: 812, createdAt: iso(60000) }] };
+    case 'prompts.list': return { extras: fixtures.prompts, defaults: { tutor: 'You are a patient tutor…', speaking: 'x', writing: 'x', quiz: 'x', pronunciation: 'x', planner: 'x' } };
+    case 'prompts.set':
+      fixtures.prompts = body.text === null ? fixtures.prompts.filter((p) => p.feature !== body.feature) : [{ feature: body.feature, text: body.text, updatedAt: iso(0) }];
+      return { ok: true };
+    case 'audit.list': return { rows: [{ id: 1, adminId: 'admin-1', adminEmail: 'admin@example.com', action: 'routing.set', target: 'tutor', before: { fallbackModel: 'beta' }, after: { fallbackModel: null }, createdAt: iso(120000) }] };
     default: return { ok: true };
   }
 }
@@ -63,6 +68,7 @@ async function main() {
   try {
     for (const [name, viewport] of [['phone', { width: 375, height: 812 }], ['desktop', { width: 1280, height: 900 }]]) {
       for (const r of fixtures.routing) r.allowPaid = false; // each viewport starts from the same data
+      fixtures.prompts = [];
       const page = await browser.newPage({ viewport, locale: 'ar' });
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
@@ -115,6 +121,7 @@ async function main() {
       await page.waitForSelector('svg.chart', { timeout: 5000 });
       check((await page.locator('svg.chart rect').count()) > 0, `${name}: overview draws the daily chart`);
       check((await page.locator('.stat').count()) === 6, `${name}: overview shows six figures`);
+      check((await page.locator('.note.warn', { hasText: 'نموذج أساسي لا يعمل' }).count()) === 1, `${name}: the alert above the panel reports the down primary model`);
       if (process.env.ADMIN_SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.ADMIN_SMOKE_SHOTS, `${name}-overview.png`), fullPage: true });
 
       await page.click('#tab-usage');
@@ -123,6 +130,23 @@ async function main() {
       check((await page.locator('tr.detail', { hasText: 'beta: auth (HTTP 401)' }).count()) === 1, `${name}: clicking a log row shows the failure reason`);
       const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تصدير CSV' }).click()]);
       check(/lughati-usage-.*\.csv$/.test(download.suggestedFilename()), `${name}: exports CSV`);
+
+      await page.click('#tab-prompts');
+      await page.waitForSelector('textarea', { timeout: 5000 });
+      check((await page.locator('textarea').count()) === 6, `${name}: one instructions editor per feature`);
+      await page.locator('textarea').first().fill('كن مختصراً.');
+      await page.getByRole('button', { name: 'حفظ' }).first().click();
+      await page.waitForSelector('text=استعادة الافتراضي', { timeout: 5000 });
+      page.once('dialog', (d) => d.accept());
+      await page.getByRole('button', { name: 'استعادة الافتراضي' }).click();
+      await page.waitForTimeout(400);
+      check((await page.getByRole('button', { name: 'استعادة الافتراضي' }).count()) === 0, `${name}: saves instructions and restores the default`);
+
+      await page.click('#tab-audit');
+      await page.waitForSelector('table', { timeout: 5000 });
+      check((await page.locator('td', { hasText: 'تعديل التوجيه' }).count()) === 1, `${name}: the audit log lists admin changes`);
+      if (process.env.ADMIN_SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.ADMIN_SMOKE_SHOTS, `${name}-audit.png`), fullPage: true });
+      check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), `${name}: no horizontal scrolling on the audit log`);
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
       check(!overflow, `${name}: no horizontal scrolling`);

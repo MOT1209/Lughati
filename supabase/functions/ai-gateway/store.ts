@@ -89,6 +89,26 @@ export interface AdminUser {
   dailyLimit: number | null;
 }
 
+export interface AuditEntry {
+  adminId: string | null;
+  adminEmail: string | null;
+  action: string;
+  target: string | null;
+  before: unknown;
+  after: unknown;
+}
+
+export interface AuditRow extends AuditEntry {
+  id: number;
+  createdAt: string;
+}
+
+export interface PromptExtra {
+  feature: Feature;
+  text: string;
+  updatedAt: string;
+}
+
 /** Everything the gateway needs from the database; the Supabase implementation lives in supabaseStore.ts. */
 export interface Store {
   listModels(): Promise<RegistryModel[]>;
@@ -121,4 +141,13 @@ export interface Store {
   setUserBanned(userId: string, banned: boolean): Promise<void>;
   /** The target account's app_metadata.role (null when unset or the account does not exist). */
   getUserRole(userId: string): Promise<string | null>;
+  getUserLimit(userId: string): Promise<number | null>;
+  getUserBanned(userId: string): Promise<boolean>;
+  /** Append-only record of every administrative change. */
+  audit(entry: AuditEntry): Promise<void>;
+  listAudit(limit: number): Promise<AuditRow[]>;
+  /** Extra admin instructions appended to a feature's built-in system prompt (null = none). */
+  getPromptExtra(feature: Feature): Promise<string | null>;
+  listPromptExtras(): Promise<PromptExtra[]>;
+  setPromptExtra(feature: Feature, text: string | null, adminId: string): Promise<void>;
 }

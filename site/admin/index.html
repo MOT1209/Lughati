@@ -41,7 +41,7 @@
   .btn.danger { background: var(--error-bg); color: var(--error); border-color: var(--error); }
   .chip.on, .tab[aria-selected="true"] { background: var(--primary-muted); border-color: var(--primary); color: var(--primary); font-weight: 700; }
   .btn:disabled, .chip:disabled { opacity: .5; cursor: not-allowed; }
-  .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
   .tab { white-space: nowrap; }
   .toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
   .toggle .track { position: relative; width: 44px; height: 24px; border-radius: 12px; background: var(--border); transition: background .15s; flex: none; }
@@ -58,6 +58,10 @@
   input { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
   .row input { width: auto; flex: 1 1 160px; min-width: 0; }
   label { font-size: 14px; color: var(--muted); }
+  textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+  pre.prompt { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0 0; max-height: 320px; overflow: auto; }
+  summary { cursor: pointer; color: var(--primary); }
+  a { color: var(--primary); }
   .field { display: grid; gap: 4px; flex: 1 1 150px; min-width: 0; }
   .scroll { overflow-x: auto; max-width: 100%; } table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import type { ExerciseItem } from './schemas.ts';
-import type { AdminModelPatch, AdminRoutePatch, AdminUser, ModelStats, Store, StoredExercise, UsageFilter, UsageOverview, UsageRow } from './store.ts';
+import type { AdminModelPatch, AdminRoutePatch, AdminUser, AuditRow, ModelStats, PromptExtra, Store, StoredExercise, UsageFilter, UsageOverview, UsageRow } from './store.ts';
 import type { ExerciseType, Feature, LearnerContext, RegistryModel, TaskRoute } from './types.ts';
 import { aggregateModelStats, aggregateUsage, type UsageStatRow } from './usageStats.ts';
 
@@ -231,6 +231,44 @@ export function createSupabaseStore(db: SupabaseClient): Store {
       if (r.error) throw new Error('db_error');
       if (!r.data.user) return null;
       return (r.data.user.app_metadata as { role?: string } | undefined)?.role ?? null;
+    },
+    async getUserLimit(userId) {
+      const row = must(await db.from('ai_user_limits').select('daily_requests').eq('user_id', userId).maybeSingle()) as Row | null;
+      return row ? (row.daily_requests as number) : null;
+    },
+    async getUserBanned(userId) {
+      const r = await db.auth.admin.getUserById(userId);
+      if (r.error) throw new Error('db_error');
+      const until = (r.data.user as { banned_until?: string | null } | null)?.banned_until;
+      return Boolean(until && new Date(until).getTime() > Date.now());
+    },
+    async audit(e) {
+      must(await db.from('admin_audit_log').insert({ admin_id: e.adminId, admin_email: e.adminEmail, action: e.action, target: e.target, before: e.before ?? null, after: e.after ?? null }));
+    },
+    async listAudit(limit): Promise<AuditRow[]> {
+      const rows = must(await db.from('admin_audit_log').select('*').order('id', { ascending: false }).limit(limit)) as Row[];
+      return rows.map((r) => ({
+        id: r.id as number,
+        adminId: (r.admin_id as string | null) ?? null,
+        adminEmail: (r.admin_email as string | null) ?? null,
+        action: r.action as string,
+        target: (r.target as string | null) ?? null,
+        before: r.before ?? null,
+        after: r.after ?? null,
+        createdAt: r.created_at as string,
+      }));
+    },
+    async getPromptExtra(feature) {
+      const row = must(await db.from('ai_prompt_overrides').select('extra_instructions').eq('feature', feature).maybeSingle()) as Row | null;
+      return row ? (row.extra_instructions as string) : null;
+    },
+    async listPromptExtras(): Promise<PromptExtra[]> {
+      const rows = must(await db.from('ai_prompt_overrides').select('feature, extra_instructions, updated_at')) as Row[];
+      return rows.map((r) => ({ feature: r.feature as Feature, text: r.extra_instructions as string, updatedAt: r.updated_at as string }));
+    },
+    async setPromptExtra(feature, text, adminId) {
+      if (text === null) must(await db.from('ai_prompt_overrides').delete().eq('feature', feature));
+      else must(await db.from('ai_prompt_overrides').upsert({ feature, extra_instructions: text, updated_by: adminId }, { onConflict: 'feature' }));
     },
   };
 }

@@ -15,7 +15,13 @@
     ['models', 'النماذج والتوجيه'],
     ['users', 'المستخدمون'],
     ['usage', 'سجل الاستخدام'],
+    ['prompts', 'التعليمات'],
+    ['audit', 'سجل التدقيق'],
   ];
+  var ACTION_NAMES = {
+    'models.upsert': 'تعديل نموذج', 'models.refresh': 'فحص التوفّر', 'routing.set': 'تعديل التوجيه',
+    'users.setLimit': 'تعديل الحد اليومي', 'users.setBanned': 'إيقاف/تفعيل حساب', 'prompts.set': 'تعديل التعليمات',
+  };
   var TAB_IDS = TABS.map(function (t) { return t[0]; });
   var LIMITS = [10, 40, 100];
   var KEY_STORE = 'lughati-admin-anon-key';
@@ -144,6 +150,7 @@
   }
   /** Runs an admin change, reports it in the live region, then re-renders the current tab. */
   function act(change, done) {
+    state.health = null;
     return change().then(
       function () { toast(done || 'تم الحفظ.'); render(); },
       function (err) { toast(explain(err), 'err'); render(); },
@@ -625,6 +632,84 @@
     toast('صُدّر ' + fmtNum(rows.length) + ' سجل.');
   }
 
+  // ---------- prompts ----------
+  var PROMPT_MAX = 2000;
+  function promptsTab(host) {
+    skeleton(host, [48, 160, 160]);
+    admin({ admin: 'prompts.list' }).then(
+      function (data) {
+        ready(host);
+        host.appendChild(heading('التعليمات', function () { render(); }));
+        host.appendChild(note('تُلحق تعليماتك بعد تعليمات النظام الأصلية لكل ميزة. القواعد الأصلية وصيغة الرد تبقى لها الأولوية دائماً، فلا يمكن لتعليمة إضافية أن تكسر الميزة.'));
+        var extras = {};
+        (data.extras || []).forEach(function (e) { extras[e.feature] = e; });
+        TASKS.forEach(function (task) { host.appendChild(promptCard(task, extras[task], (data.defaults || {})[task])); });
+      },
+      function (err) { failed(host, err, function () { promptsTab(host); }); },
+    );
+  }
+  function promptCard(task, extra, def) {
+    var area = el('textarea', { rows: 4, maxlength: PROMPT_MAX, 'aria-describedby': 'count-' + task, placeholder: 'مثال: اجعل الشرح أقصر، واستخدم أمثلة من الحياة اليومية في الخليج.' });
+    area.value = extra ? extra.text : '';
+    var counter = el('span', { class: 'muted', id: 'count-' + task });
+    var update = function () { counter.textContent = fmtNum(area.value.length) + ' / ' + fmtNum(PROMPT_MAX); };
+    area.addEventListener('input', update);
+    update();
+    var actions = el('div', { class: 'row' },
+      button('حفظ', function () {
+        var text = area.value.trim();
+        if (!text) { toast('اكتب تعليمات أو استخدم «استعادة الافتراضي».', 'err'); return; }
+        act(function () { return admin({ admin: 'prompts.set', feature: task, text: text }); }, 'حُفظت تعليمات ' + featureName(task) + '.');
+      }, 'primary'));
+    if (extra) {
+      actions.appendChild(button('استعادة الافتراضي', function () {
+        if (!window.confirm('حذف التعليمات الإضافية لـ«' + featureName(task) + '» والعودة إلى التعليمات الأصلية فقط؟')) return;
+        act(function () { return admin({ admin: 'prompts.set', feature: task, text: null }); }, 'استُعيدت التعليمات الافتراضية.');
+      }));
+    }
+    var defaults = def ? el('details', {}, el('summary', { text: 'عرض التعليمات الأصلية (للاطلاع)' }), el('pre', { class: 'prompt', dir: 'ltr', text: def })) : null;
+    return card(
+      el('div', { class: 'head' }, el('h3', { text: featureName(task) }), el('span', { class: 'badge', text: extra ? 'معدّلة · ' + fmtDate(extra.updatedAt) : 'افتراضية' })),
+      field('تعليمات إضافية', area),
+      counter,
+      actions,
+      defaults,
+    );
+  }
+
+  // ---------- audit ----------
+  function compact(v) {
+    if (v === null || v === undefined) return '—';
+    var s = JSON.stringify(v);
+    return s.length > 160 ? s.slice(0, 157) + '…' : s;
+  }
+  function auditTab(host) {
+    skeleton(host, [48, 240]);
+    admin({ admin: 'audit.list', limit: 200 }).then(
+      function (data) {
+        ready(host);
+        host.appendChild(heading('سجل التدقيق', function () { render(); }));
+        var rows = data.rows || [];
+        if (!rows.length) { host.appendChild(el('p', { class: 'muted', text: 'لا تغييرات إدارية مسجّلة بعد.' })); return; }
+        var head = el('tr');
+        ['الوقت', 'المشرف', 'الإجراء', 'الهدف', 'قبل', 'بعد'].forEach(function (c) { head.appendChild(el('th', { scope: 'col', text: c })); });
+        var body = el('tbody');
+        rows.forEach(function (r) {
+          var target = r.target ? (FEATURE_NAMES[r.target] || r.target) : '—';
+          body.appendChild(el('tr', {},
+            el('td', { text: fmtDate(r.createdAt) }),
+            el('td', {}, ltr(r.adminEmail || r.adminId || '—')),
+            el('td', { text: ACTION_NAMES[r.action] || r.action }),
+            el('td', {}, FEATURE_NAMES[r.target] ? target : ltr(target)),
+            el('td', {}, ltr(compact(r.before))),
+            el('td', {}, ltr(compact(r.after)))));
+        });
+        host.appendChild(el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, head), body)));
+      },
+      function (err) { failed(host, err, function () { auditTab(host); }); },
+    );
+  }
+
   // ---------- screens ----------
   function loginScreen() {
     clear(root);
@@ -701,14 +786,37 @@
     return nav;
   }
 
+  /** Banner above every tab when a feature's primary model is off or failed its last check. */
+  function healthBanner(slot) {
+    if (state.tab === 'models') return;
+    var fresh = state.health && Date.now() - state.health.at < 60000;
+    var draw = function (problems) {
+      clear(slot);
+      if (!problems.length) return;
+      var list = el('ul');
+      problems.forEach(function (p) { list.appendChild(el('li', { text: featureName(p.task) + ': ' + p.text })); });
+      slot.appendChild(el('div', { class: 'note warn', role: 'alert' }, el('strong', { text: 'تنبيه: نموذج أساسي لا يعمل' }), list,
+        el('a', { href: '#models', text: 'افتح النماذج والتوجيه' })));
+    };
+    if (fresh) return draw(state.health.problems);
+    admin({ admin: 'models.list' }).then(function (d) {
+      var problems = routeProblems(d.routing || [], d.models || []).filter(function (p) { return p.text.indexOf('لا نموذج') !== 0; });
+      state.health = { at: Date.now(), problems: problems };
+      draw(problems);
+    }, function () { /* the tab itself reports connection problems */ });
+  }
+
   function render() {
     if (!state.session) return loginScreen();
     clear(root);
     var host = el('main', { class: 'host', id: 'panel', role: 'tabpanel', 'aria-labelledby': 'tab-' + state.tab, tabindex: -1 });
+    var banner = el('div');
     root.appendChild(el('header', { class: 'top' }, el('h1', { text: 'لوحة تحكم لغتي' }), button('خروج', function () { saveSession(null); render(); }, 'small')));
     root.appendChild(tablist());
+    root.appendChild(banner);
     root.appendChild(host);
-    ({ overview: overviewTab, models: modelsTab, users: usersTab, usage: usageTab })[state.tab](host);
+    healthBanner(banner);
+    ({ overview: overviewTab, models: modelsTab, users: usersTab, usage: usageTab, prompts: promptsTab, audit: auditTab })[state.tab](host);
   }
 
   window.addEventListener('hashchange', function () {

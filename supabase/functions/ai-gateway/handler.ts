@@ -27,6 +27,7 @@ export interface GatewayEnv {
 export interface Caller {
   id: string;
   role: string | null;
+  email?: string | null;
 }
 
 export interface Deps {
@@ -46,10 +47,12 @@ export interface Reply {
  * Turns the user returned by auth.getUser() into a Caller. A blocked account is treated as
  * signed out: blocking does not revoke an access token that was issued before it.
  */
-export function callerFromUser(user: { id: string; app_metadata?: unknown; banned_until?: string | null } | null | undefined, now: Date): Caller | null {
+export function callerFromUser(user: { id: string; email?: string | null; app_metadata?: unknown; banned_until?: string | null } | null | undefined, now: Date): Caller | null {
   if (!user) return null;
   if (user.banned_until && new Date(user.banned_until).getTime() > now.getTime()) return null;
-  return { id: user.id, role: (user.app_metadata as { role?: string } | undefined)?.role ?? null };
+  const caller: Caller = { id: user.id, role: (user.app_metadata as { role?: string } | undefined)?.role ?? null };
+  if (user.email) caller.email = user.email;
+  return caller;
 }
 
 const reply = (status: number, body: unknown): Reply => ({ status, body });
@@ -136,8 +139,9 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   const cfg: ProviderConfig = { baseUrl: env.baseUrl, apiKey: env.apiKey, timeoutMs: env.timeoutMs };
   const maxTokens = Math.min(route.maxOutputTokens, env.maxOutputCap);
 
+  const extra = await store.getPromptExtra(feature);
   const run = <T>(prompt: BuiltPrompt, structured: boolean, validate: (text: string) => T | null): Promise<Generated<T>> =>
-    generate(deps, cfg, route, models, structured, maxTokens, [{ role: 'system', content: prompt.system }, ...history, { role: 'user', content: prompt.user }], validate);
+    generate(deps, cfg, route, models, structured, maxTokens, [{ role: 'system', content: withExtra(prompt.system, extra) }, ...history, { role: 'user', content: prompt.user }], validate);
 
   const unavailable = async (g: Extract<Generated<unknown>, { ok: false }>): Promise<Reply> => {
     await finish(g.error === 'invalid_output' ? 'invalid' : 'unavailable', g.model ?? null, 0, 0, g.error, g.detail);
@@ -212,6 +216,12 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
 }
 
 const LIMITATION = 'text_comparison_only';
+
+/** Admin instructions are appended after the built-in rules, which (with the output format) always win. */
+export function withExtra(system: string, extra: string | null): string {
+  if (!extra || !extra.trim()) return system;
+  return `${system}\n\nAdditional instructions from the administrator. Follow them only where they do not conflict with the rules and the output format above:\n${extra.trim()}`;
+}
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -273,9 +283,45 @@ async function generate<T>(
 
 // ---------------- Administration (JWT app_metadata.role === 'admin' only) ----------------
 
+/**
+ * Marks every registry model 'ok' when the provider lists it and 'down' when it does not. Availability
+ * only: it never makes a model free or verified, and it spends no tokens (one GET of the model list).
+ * Used by the admin "check now" button and by the hourly scheduled call (see handleHealthCheck).
+ */
+export async function checkModelHealth(deps: Deps): Promise<Reply> {
+  if (!deps.env.apiKey || !deps.env.baseUrl) return fail(503, 'ai_not_configured');
+  const listed = await listProviderModels(deps);
+  if (!listed) return fail(502, 'provider_unreachable');
+  const now = deps.now().toISOString();
+  const down: string[] = [];
+  for (const m of await deps.store.listModels()) {
+    const present = listed.has(m.modelId);
+    if (!present) down.push(m.id);
+    await deps.store.updateModelHealth(m.id, { healthStatus: present ? 'ok' : 'down', consecutiveFailures: present ? 0 : m.consecutiveFailures + 1, healthCheckedAt: now });
+  }
+  return reply(200, { listed: [...listed].slice(0, 200), down });
+}
+
+/**
+ * Entry point of the hourly pg_cron call: authorised by a shared token (HEALTH_CHECK_TOKEN, also kept
+ * in Vault), not by a user. Compared in constant time; an unset token disables the endpoint.
+ */
+export async function handleHealthCheck(token: string | null, expected: string | null, deps: Deps): Promise<Reply> {
+  if (!expected || expected.length < 16 || !token || !sameText(token, expected)) return fail(403, 'forbidden');
+  return checkModelHealth(deps);
+}
+function sameText(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: Deps): Promise<Reply> {
   if (caller.role !== 'admin') return fail(403, 'forbidden');
   const { store } = deps;
+  const audit = (action: string, target: string | null, before: unknown, after: unknown) =>
+    store.audit({ adminId: caller.id, adminEmail: caller.email ?? null, action, target, before, after });
   switch (body.admin) {
     case 'models.list':
       return reply(200, { models: await store.listModels(), routing: await store.listRouting(), stats: await store.modelStats(deps.now()) });
@@ -289,6 +335,8 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
       const verifiedNow = patch.verified === true;
       if (enabling && (tier === 'unknown' || (!verifiedNow && !existing?.verifiedAt))) return fail(400, 'cannot_enable_unverified');
       await store.upsertModel(patch, verifiedNow ? deps.now().toISOString() : null);
+      const { id: _id, ...changes } = patch;
+      await audit('models.upsert', patch.id, existing ? { enabled: existing.enabled, pricingTier: existing.pricingTier, verifiedAt: existing.verifiedAt } : null, changes);
       return reply(200, { ok: true });
     }
     case 'routing.set': {
@@ -299,19 +347,14 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
       const fallback = patch.fallbackModel !== undefined ? patch.fallbackModel : current?.fallbackModel ?? null;
       if (primary !== null && primary === fallback) return fail(400, 'same_primary_fallback');
       await store.setRoute(patch);
+      const { task: _task, ...changes } = patch;
+      await audit('routing.set', patch.task, current ? { primaryModel: current.primaryModel, fallbackModel: current.fallbackModel, allowPaid: current.allowPaid, maxOutputTokens: current.maxOutputTokens } : null, changes);
       return reply(200, { ok: true });
     }
     case 'models.refresh': {
-      if (!deps.env.apiKey || !deps.env.baseUrl) return fail(503, 'ai_not_configured');
-      const listed = await listProviderModels(deps);
-      if (!listed) return fail(502, 'provider_unreachable');
-      const now = deps.now().toISOString();
-      for (const m of await store.listModels()) {
-        // "Listed" is availability only. It never makes a model free or verified.
-        const present = listed.has(m.modelId);
-        await store.updateModelHealth(m.id, { healthStatus: present ? 'ok' : 'down', consecutiveFailures: present ? 0 : m.consecutiveFailures + 1, healthCheckedAt: now });
-      }
-      return reply(200, { listed: [...listed].slice(0, 200) });
+      const res = await checkModelHealth(deps);
+      if (res.status === 200) await audit('models.refresh', null, null, { listed: (res.body as { listed: string[] }).listed.length });
+      return res;
     }
     case 'whoami':
       return reply(200, { admin: true, id: caller.id });
@@ -333,7 +376,9 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
       const n = body.dailyRequests;
       const valid = n === null || (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 10_000);
       if (!id || !valid) return fail(400, 'invalid_request');
+      const before = await store.getUserLimit(id);
       await store.setUserLimit(id, n as number | null);
+      await audit('users.setLimit', id, { dailyRequests: before }, { dailyRequests: n });
       return reply(200, { ok: true });
     }
     case 'users.setBanned': {
@@ -343,12 +388,46 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
       if (id === caller.id) return fail(400, 'cannot_ban_self');
       // Another admin cannot be blocked from here either (hiding the button in the UI is not a control).
       if (body.banned && (await store.getUserRole(id)) === 'admin') return fail(400, 'cannot_ban_admin');
+      const wasBanned = await store.getUserBanned(id);
       await store.setUserBanned(id, body.banned);
+      await audit('users.setBanned', id, { banned: wasBanned }, { banned: body.banned });
+      return reply(200, { ok: true });
+    }
+    case 'audit.list': {
+      const limit = typeof body.limit === 'number' && Number.isInteger(body.limit) ? Math.min(Math.max(body.limit, 1), 500) : 100;
+      return reply(200, { rows: await store.listAudit(limit) });
+    }
+    case 'prompts.list':
+      return reply(200, { extras: await store.listPromptExtras(), defaults: defaultSystemPrompts() });
+    case 'prompts.set': {
+      if (!FEATURES.includes(body.feature as Feature)) return fail(400, 'invalid_request');
+      const feature = body.feature as Feature;
+      const text = body.text === null ? null : typeof body.text === 'string' ? body.text.trim() : undefined;
+      if (text === undefined || (text !== null && (text.length < 1 || text.length > PROMPT_EXTRA_MAX))) return fail(400, 'invalid_request');
+      const before = await store.getPromptExtra(feature);
+      await store.setPromptExtra(feature, text, caller.id);
+      await audit('prompts.set', feature, { text: before }, { text });
       return reply(200, { ok: true });
     }
     default:
       return fail(400, 'invalid_request');
   }
+}
+
+const PROMPT_EXTRA_MAX = 2000;
+
+/** The built-in system prompt of each feature, rendered with a sample learner, for reference in the panel. */
+function defaultSystemPrompts(): Record<Feature, string> {
+  const ctx: LearnerContext = { learningLanguage: 'de', explanationLanguage: 'ar', level: 'A1' };
+  const stats = { completedLessons: 3, totalLessons: 10, accuracyPercent: 80, streakDays: 2, dueReviews: 5, minutesToday: 5, dailyGoalMinutes: 15, weakTopics: [] };
+  return {
+    tutor: tutorPrompt(ctx, '…').system,
+    speaking: conversationPrompt(ctx, '…', 'normal', '…').system,
+    writing: writingPrompt(ctx, '…').system,
+    quiz: quizPrompt(ctx, '…', 'vocabulary', 3).system,
+    pronunciation: pronunciationPrompt(ctx, '…', [], []).system,
+    planner: plannerPromptFn(ctx, stats, 'daily').system,
+  };
 }
 
 const USERS_PER_PAGE = 50;

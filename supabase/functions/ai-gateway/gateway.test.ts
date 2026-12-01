@@ -1,11 +1,11 @@
 import { compareWords } from './diff.ts';
 import { aggregateModelStats, aggregateUsage } from './usageStats.ts';
-import { callerFromUser, handleRequest, type Deps, type GatewayEnv } from './handler.ts';
+import { callerFromUser, handleHealthCheck, handleRequest, withExtra, type Deps, type GatewayEnv } from './handler.ts';
 import { chat, ProviderError } from './provider.ts';
 import { isUsable, MAX_ATTEMPTS, planAttempts } from './registry.ts';
 import { parseEnvelope } from './request.ts';
 import { parseJsonLoose, validateExercises, validatePlanner, validateSpeaking, validateTips, validateWriting } from './schemas.ts';
-import type { AdminModelPatch, AdminRoutePatch, Store, StoredExercise } from './store.ts';
+import type { AdminModelPatch, AdminRoutePatch, AuditRow, Store, StoredExercise } from './store.ts';
 import type { Feature, RegistryModel, TaskRoute } from './types.ts';
 
 const NOW = new Date('2026-11-04T10:00:00Z');
@@ -154,6 +154,8 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     banned: new Set<string>(),
     roles: new Map<string, string>(),
     lastFilter: undefined as unknown,
+    audit: [] as AuditRow[],
+    prompts: new Map<Feature, string>(),
     lastQuery: undefined as string | undefined,
   };
   (['tutor', 'speaking', 'writing', 'quiz', 'pronunciation', 'planner'] as Feature[]).forEach((f) => s.routes.set(f, { task: f, primaryModel: 'a', fallbackModel: 'b', allowPaid: false, maxOutputTokens: 600, ...routes[f] }));
@@ -192,6 +194,13 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     setUserLimit: async (id, n) => void (n === null ? s.limits.delete(id) : s.limits.set(id, n)),
     setUserBanned: async (id, banned) => void (banned ? s.banned.add(id) : s.banned.delete(id)),
     getUserRole: async (id) => s.roles.get(id) ?? null,
+    getUserLimit: async (id) => s.limits.get(id) ?? null,
+    getUserBanned: async (id) => s.banned.has(id),
+    audit: async (e) => void s.audit.push({ ...e, id: s.audit.length + 1, createdAt: NOW.toISOString() }),
+    listAudit: async (limit) => [...s.audit].reverse().slice(0, limit),
+    getPromptExtra: async (f) => s.prompts.get(f) ?? null,
+    listPromptExtras: async () => [...s.prompts.entries()].map(([feature, text]) => ({ feature, text, updatedAt: NOW.toISOString() })),
+    setPromptExtra: async (f, text) => void (text === null ? s.prompts.delete(f) : s.prompts.set(f, text)),
   };
   return { s, store };
 }
@@ -474,6 +483,60 @@ describe('gateway: admin filters and search', () => {
     await handleRequest({ body: { admin: 'users.list', query: '  Learner@ ' }, caller: adminCaller }, d);
     expect(s.lastQuery).toBe('Learner@');
     expect((await handleRequest({ body: { admin: 'models.list' }, caller: adminCaller }, d)).body).toMatchObject({ stats: { a: { failures: 1 } } });
+  });
+});
+
+describe('admin phase 3: audit log, prompt additions, scheduled health check', () => {
+  const adminCaller = { id: OTHER, role: 'admin', email: 'boss@example.com' };
+  const user = '33333333-3333-4333-8333-333333333333';
+  it('records every administrative change with who, what, before and after', async () => {
+    const { s, store } = fakeStore([model('a'), model('b'), model('x', { enabled: false, verifiedAt: null, pricingTier: 'unknown' })]);
+    const d = deps(store, () => ({})).d;
+    await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', fallbackModel: null } }, caller: adminCaller }, d);
+    await handleRequest({ body: { admin: 'users.setLimit', userId: user, dailyRequests: 7 }, caller: adminCaller }, d);
+    await handleRequest({ body: { admin: 'users.setBanned', userId: user, banned: true }, caller: adminCaller }, d);
+    await handleRequest({ body: { admin: 'models.upsert', model: { id: 'x', pricingTier: 'free', verified: true } }, caller: adminCaller }, d);
+    expect(s.audit.map((a) => a.action)).toEqual(['routing.set', 'users.setLimit', 'users.setBanned', 'models.upsert']);
+    expect(s.audit[0]).toMatchObject({ adminId: OTHER, adminEmail: 'boss@example.com', target: 'quiz', before: { fallbackModel: 'b' }, after: { fallbackModel: null } });
+    expect(s.audit[1]).toMatchObject({ before: { dailyRequests: null }, after: { dailyRequests: 7 } });
+    expect(s.audit[2]).toMatchObject({ before: { banned: false }, after: { banned: true } });
+    // a rejected change is not recorded
+    await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', primaryModel: 'a', fallbackModel: 'a' } }, caller: adminCaller }, d);
+    expect(s.audit).toHaveLength(4);
+    const listed = await handleRequest({ body: { admin: 'audit.list' }, caller: adminCaller }, d);
+    expect((listed.body as { rows: AuditRow[] }).rows[0]!.action).toBe('models.upsert');
+    expect((await handleRequest({ body: { admin: 'audit.list' }, caller }, d)).status).toBe(403);
+  });
+  it('appends admin instructions after the built-in prompt, and restores the default', async () => {
+    const { store } = fakeStore([model('a')]);
+    const { d, fetchFn } = deps(store, () => ({ content: 'ok' }));
+    expect((await handleRequest({ body: { admin: 'prompts.set', feature: 'tutor', text: '  كن مختصراً.  ' }, caller: adminCaller }, d)).status).toBe(200);
+    await handleRequest({ body: tutorBody('سؤال جديد تماماً'), caller }, d);
+    const sent = JSON.parse(fetchFn.mock.calls.at(-1)![1].body as string) as { messages: { role: string; content: string }[] };
+    expect(sent.messages[0]!.content.endsWith('كن مختصراً.')).toBe(true);
+    expect(sent.messages[0]!.content.indexOf('Additional instructions')).toBeGreaterThan(100);
+    const list = await handleRequest({ body: { admin: 'prompts.list' }, caller: adminCaller }, d);
+    expect(list.body).toMatchObject({ extras: [{ feature: 'tutor', text: 'كن مختصراً.' }] });
+    expect(Object.keys((list.body as { defaults: Record<string, string> }).defaults)).toHaveLength(6);
+    expect((await handleRequest({ body: { admin: 'prompts.set', feature: 'tutor', text: null }, caller: adminCaller }, d)).status).toBe(200);
+    expect((await handleRequest({ body: { admin: 'prompts.list' }, caller: adminCaller }, d)).body).toMatchObject({ extras: [] });
+    for (const bad of [{ feature: 'nope', text: 'x' }, { feature: 'tutor', text: '' }, { feature: 'tutor', text: 'x'.repeat(2001) }, { feature: 'tutor', text: 5 }]) {
+      expect((await handleRequest({ body: { admin: 'prompts.set', ...bad }, caller: adminCaller }, d)).status).toBe(400);
+    }
+    expect(withExtra('SYS', null)).toBe('SYS');
+  });
+  it('the scheduled health check needs the shared token and marks unlisted models down', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    const d = deps(store, () => ({})).d;
+    const token = 'a-long-random-health-token';
+    expect((await handleHealthCheck(null, token, d)).status).toBe(403);
+    expect((await handleHealthCheck('wrong-token-of-same-size!!', token, d)).status).toBe(403);
+    expect((await handleHealthCheck(token, null, d)).status).toBe(403);
+    expect((await handleHealthCheck('short', 'short', d)).status).toBe(403);
+    const ok = await handleHealthCheck(token, token, d);
+    expect(ok).toMatchObject({ status: 200, body: { down: ['b'] } });
+    expect(s.models.get('b')).toMatchObject({ healthStatus: 'down' });
+    expect(s.models.get('a')).toMatchObject({ healthStatus: 'ok' });
   });
 });
 
