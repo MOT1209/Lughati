@@ -1,18 +1,17 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { ErrorState, LoadingState, Screen, Text } from '@/components/ui';
 import { INK_COLORS, PEN_WIDTHS, type Board, type Stroke, type Tool } from '@/features/whiteboard/model';
 import { boardReducer, initialBoardState } from '@/features/whiteboard/reducer';
-import { createBoardRepository, type BoardRepository } from '@/features/whiteboard/repository';
+import { type BoardRepository } from '@/features/whiteboard/repository';
+import { useBoardRepository } from '@/features/whiteboard/useBoardRepository';
 import { Toolbar } from '@/features/whiteboard/Toolbar';
 import { WhiteboardCanvas } from '@/features/whiteboard/WhiteboardCanvas';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { useTheme } from '@/hooks/useTheme';
-import { deviceStorage } from '@/services/storage';
-import { useAuthStore } from '@/store/authStore';
 import { showAlert } from '@/utils/dialog';
 
 const SAVE_DELAY_MS = 600;
@@ -20,8 +19,7 @@ const SAVE_DELAY_MS = 600;
 export default function WhiteboardScreen() {
   const { t } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const userId = useAuthStore((s) => s.session?.user.id ?? '');
-  const repo = useMemo(() => createBoardRepository(deviceStorage, userId), [userId]);
+  const { repo, userId } = useBoardRepository();
   const data = useAsyncData(() => repo.get(String(id)), [userId, String(id)]);
 
   if (data.status === 'loading') return <LoadingState />;

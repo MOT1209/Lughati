@@ -20,3 +20,7 @@
 
 ## أصول تطبيق الويب (CORS)
 لاستدعاء `ai-gateway` من المتصفح اضبط السر `AI_ALLOWED_ORIGINS` (أصول مفصولة بفواصل، مطابقة تامة، بلا `*`)، مثل `supabase secrets set AI_ALLOWED_ORIGINS=https://app.example.com`، ثم أعد النشر. التطبيقات الأصلية لا ترسل Origin ولا تتأثر. غير مُتحقَّق حياً أن بوابة `verify_jwt` تمرّر طلب OPTIONS؛ إن رفضته فاضبط `verify_jwt=false` لهذه الدالة مع إبقاء التحقق داخل المعالج (يقرأ المستخدم من الرمز أصلاً) بعد مراجعة أمنية.
+
+
+## نشر بأمر واحد
+`bash scripts/deploy-backend.sh` (من جهازك، مع Supabase CLI مسجّل الدخول): يربط المشروع، يطبّق الهجرات المعلّقة (ومنها `whiteboards`)، يضبط `AI_ALLOWED_ORIGINS=https://lughati-king.vercel.app`، وينشر `ai-gateway`. بعده اضبط سرّي المزوّد (`OPENCODE_ZEN_BASE_URL` و`OPENCODE_ZEN_API_KEY`، أي واجهة متوافقة مع OpenAI `/chat/completions`) وفعّل نموذجاً من `/admin`.

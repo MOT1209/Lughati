@@ -1,6 +1,6 @@
 # سياسة الخصوصية — لغتي (Lughati)
 
-آخر تحديث: 2026-11-30
+آخر تحديث: 2026-12-01
 
 > هذه السياسة تخص تطبيق أندرويد وتطبيق الويب (حساب سحابي). يراجعها صاحب المشروع قبل كل إصدار.
 
@@ -17,7 +17,7 @@
 
 **أين تُخزَّن البيانات:** على جهازك، وفي قاعدة بيانات سحابية (Supabase) محمية بقواعد تمنع أي مستخدم من الوصول إلى بيانات غيره. على أندرويد تُحفظ رموز الجلسة في التخزين الآمن للجهاز. في المتصفح تُحفظ جلسة الدخول وتقدّمك المحلي في التخزين المحلي للمتصفح (localStorage) على جهازك، ويمكنك إزالتها بتسجيل الخروج أو بمسح بيانات الموقع.
 
-**السبورة:** رسوماتك على السبورة تُحفظ حالياً على جهازك فقط ولا تُرسل إلى خوادمنا. سنحدّث هذه السياسة قبل أي مزامنة سحابية لها.
+**السبورة:** رسوماتك على السبورة (الخطوط والأشكال والعنوان والدرس المرتبط بها) تُحفظ على جهازك، وعند تسجيل الدخول تُنسخ أيضاً إلى حسابك في قاعدة البيانات السحابية لتظهر على أجهزتك الأخرى. لا يصل إليها غيرك، وتُحذف من السحابة بحذف السبورة أو حذف حسابك.
 
 **الموقع التعريفي:** لا يستخدم ملفات تعريف الارتباط ولا أدوات تحليل أو تتبّع ولا خطوطاً أو سكربتات من أطراف ثالثة.
 
@@ -44,7 +44,7 @@ Lughati's lessons and exercises work on your device without a connection in the 
 
 **Where data is stored:** on your device and in a cloud database (Supabase) protected by rules that stop any user from reaching another user's data. On Android, session tokens are kept in the device's secure storage. In a browser, your sign-in session and local progress are kept in the browser's local storage (localStorage) on your device; you can remove them by signing out or clearing the site's data.
 
-**Whiteboard:** your whiteboard drawings are currently stored only on your device and are not sent to our servers. We will update this policy before any cloud sync of them.
+**Whiteboard:** your whiteboard drawings (strokes, shapes, title and linked lesson) are stored on your device and, while you are signed in, also copied to your account in the cloud database so they appear on your other devices. Nobody else can reach them; they are deleted from the cloud when you delete the board or your account.
 
 **Our website:** it uses no cookies, no analytics or tracking tools, and no third-party fonts or scripts.
 
