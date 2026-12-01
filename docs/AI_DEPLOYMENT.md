@@ -1,6 +1,6 @@
 # نشر نظام الذكاء الاصطناعي
 
-> الحالة: مخطط القاعدة **مطبَّق** على المشروع الحي، ودالة `ai-gateway` **منشورة** (ACTIVE، v1، `verify_jwt` مفعّل). لا أسرار مضبوطة وكل النماذج معطّلة، فترد الدالة `503 ai_not_configured` ويعرض التطبيق «المساعد الذكي غير متاح». المنشور هو نسخة بلا تعليقات من `supabase/functions/ai-gateway/`؛ أعد النشر من المستودع بـ `supabase functions deploy ai-gateway` متى غيّرت الشيفرة.
+> الحالة (2026-12-01): دالة `ai-gateway` **منشورة بالكود الحالي** (مع `cors.ts`)، و`AI_ALLOWED_ORIGINS=https://lughati-king.vercel.app` مضبوط. سرّا المزوّد (`OPENCODE_ZEN_BASE_URL`/`OPENCODE_ZEN_API_KEY`) يحتاجان قيمتين صحيحتين من مزوّد واحد (عنوان OpenCode Zen الرسمي مع مفتاح OpenCode Zen)، ولا نموذج مفعّل بعد في `/admin`، فالمساعدون غير محقَّقين حياً. لم يُختبر بعد أن preflight المتصفح يمرّ مع `verify_jwt`.
 
 1. **الهجرة:** `supabase db push` (الملف `20261104000001_ai_platform.sql`؛ مطبَّق حياً بالفعل).
 2. **التوثيق الرسمي لـ OpenCode Zen** (https://opencode.ai/docs/zen/ و https://dev.opencode.ai/console/models): خذ منه عنوان API وطريقة المصادقة وقائمة النماذج المجانية الحالية وحدودها.
