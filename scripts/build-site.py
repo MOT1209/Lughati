@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 CONTACT_EMAIL = "zwnt45602@gmail.com"  # also written in docs/store/privacy-policy.md
-SITE_URL = "https://lughati-sigma.vercel.app"  # change when a custom domain is connected, then rebuild
+SITE_URL = "https://lughati-king.vercel.app"  # change when a custom domain is connected, then rebuild
 PATH_AR_HOME, PATH_EN_HOME = "/", "/en"  # no trailing slash except the root (vercel.json: trailingSlash=false)
 
 ICONS = {
