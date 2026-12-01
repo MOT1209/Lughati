@@ -3,5 +3,5 @@
 // Leave anonKey empty to be asked for it once on the sign-in page (kept in this browser only).
 window.LUGHATI_ADMIN = {
   url: 'https://qpksgdxblvcfmzorvopf.supabase.co',
-  anonKey: '',
+  anonKey: 'sb_publishable_NJUjf5KVolB0AWeWMdliEg_MV0-spGQ',
 };
