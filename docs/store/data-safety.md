@@ -15,11 +15,12 @@
 | App activity → App interactions | Yes | App functionality | No | Lesson completions, quiz results, review schedule, streak |
 | App info and performance | No | n/a | n/a | No crash reporting or analytics SDK |
 | Messages / user content | **Yes (collected and stored)** | App functionality | Yes (AI helpers are optional) | Conversations with the tutor / speaking partner and writing submitted for correction are sent to an AI model provider (service provider acting for us) and **stored** in the user's account so they can be shown again; deleted with the conversation or the account |
+| Other user-generated content (whiteboard drawings) | **Yes (collected and stored)** | App functionality (sync across the user's devices) | Yes (the whiteboard is optional) | Stored in the user's account; deleted with the board or the account |
 | Location, contacts, photos, files, audio, health, financial | No | n/a | n/a | Pronunciation uses the system TTS and records nothing |
 
 - Data shared with third parties: **No** for advertising/marketing. The AI provider and Supabase are service providers (processors); declare them according to Google's "service provider" exemption only after confirming with the provider's terms.
 - Security practices: data encrypted in transit; users can request deletion; row-level security isolates accounts.
-- Whiteboard drawings are stored on the device only (no upload yet); the web app keeps the session in browser localStorage. Re-check this file before wiring whiteboard sync.
+- Whiteboard drawings are synced to the signed-in account (Supabase table `whiteboards`, owner-only RLS); the web app keeps the session in browser localStorage.
 - Pronunciation (`expo-speech`) hands lesson words to the device's TTS engine; no user data is passed.
 
 ## App content

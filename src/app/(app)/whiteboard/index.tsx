@@ -1,23 +1,20 @@
 import { useRouter } from 'expo-router';
-import { useMemo } from 'react';
 import { Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, Screen, Text } from '@/components/ui';
 import { MIN_TOUCH_TARGET } from '@/constants/app';
-import { createBoard, createBoardRepository } from '@/features/whiteboard/repository';
+import { createBoard } from '@/features/whiteboard/repository';
+import { useBoardRepository } from '@/features/whiteboard/useBoardRepository';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { useTheme } from '@/hooks/useTheme';
-import { deviceStorage } from '@/services/storage';
-import { useAuthStore } from '@/store/authStore';
 import { showAlert } from '@/utils/dialog';
 
 export default function WhiteboardList() {
   const { t } = useTranslation();
   const { spacing } = useTheme();
   const router = useRouter();
-  const userId = useAuthStore((s) => s.session?.user.id ?? '');
-  const repo = useMemo(() => createBoardRepository(deviceStorage, userId), [userId]);
+  const { repo, userId } = useBoardRepository();
   const data = useAsyncData(() => repo.list(), [userId]);
 
   const open = (id: string) => router.push({ pathname: '/whiteboard/[id]', params: { id } });

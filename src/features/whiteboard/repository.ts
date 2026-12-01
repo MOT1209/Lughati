@@ -15,7 +15,10 @@ export interface BoardSummary {
 export interface BoardRepository {
   list(): Promise<BoardSummary[]>;
   get(id: string): Promise<Board | null>;
-  save(board: Board): Promise<void>;
+  /** Saves with a fresh updatedAt and returns the stored board. */
+  save(board: Board): Promise<Board>;
+  /** Stores a board exactly as given (keeps its updatedAt): used when a newer copy arrives from the cloud. */
+  put(board: Board): Promise<void>;
   remove(id: string): Promise<void>;
 }
 
@@ -65,9 +68,16 @@ export function createBoardRepository(storage: KeyValueStorage, userId: string):
     save(board) {
       return serial(async () => {
         if (serializeBoard(board).length > LIMITS.bytes) throw new Error('board_too_large');
+        const stored = { ...board, updatedAt: new Date().toISOString() };
         const others = (await readAll()).filter((b) => b.id !== board.id);
-        const next = [{ ...board, updatedAt: new Date().toISOString() }, ...others].slice(0, LIMITS.boardsPerUser);
-        await writeAll(next);
+        await writeAll([stored, ...others].slice(0, LIMITS.boardsPerUser));
+        return stored;
+      });
+    },
+    put(board) {
+      return serial(async () => {
+        const others = (await readAll()).filter((b) => b.id !== board.id);
+        await writeAll([board, ...others].slice(0, LIMITS.boardsPerUser));
       });
     },
     remove(id) {
