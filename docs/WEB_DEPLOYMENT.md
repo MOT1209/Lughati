@@ -8,7 +8,7 @@
 - `vercel.json` في جذر المستودع نسخة مطابقة لحالة ضبط **Root Directory = `.`** (اختبار `vercelConfig.test.ts` يضمن تطابق الرؤوس وإعادة الكتابة).
 
 ## إعداد Supabase العام
-عنوان المشروع ومفتاحه العام (publishable) محفوظان في `scripts/web-public-config.json` ويستعملهما `npm run export:web` حين لا تضبط Vercel المتغيرين؛ متغيرات Vercel إن وُجدت تتقدّم عليهما. المفتاح العام آمن في المستودع بالتصميم (يُدمج في كل نسخة، وRLS يحمي البيانات). لا يوضع هناك `service_role`/`sb_secret` أبداً (الفحص يرفضه).
+عنوان المشروع ومفتاحه العام (publishable) محفوظان في `scripts/web-public-config.json` ويستعملهما `npm run export:web` دائماً؛ أي قيمة مختلفة في متغيرات Vercel تُتجاهل مع تحذير في سجل البناء. المفتاح العام آمن في المستودع بالتصميم (يُدمج في كل نسخة، وRLS يحمي البيانات). لا يوضع هناك `service_role`/`sb_secret` أبداً (الفحص يرفضه).
 
 ## ما يجب ضبطه في Vercel (اختياري الآن)
 1. **Settings → Environment Variables** (Production + Preview): `EXPO_PUBLIC_SUPABASE_URL` و`EXPO_PUBLIC_SUPABASE_ANON_KEY` (مفتاح anon/publishable العام فقط؛ لا `service_role`). بدونهما يُبنى التطبيق لكن **تسجيل الدخول يفشل بالتصميم** (`UnconfiguredAuthService`).
