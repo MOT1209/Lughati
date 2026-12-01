@@ -1,5 +1,5 @@
 {
-  "_comment": "Public Supabase client values for the web build. Both are public by design (they ship inside every app bundle; Row Level Security protects the data). NEVER put a service_role / sb_secret key here: scripts/check-web-env.js rejects it. Vercel environment variables, when set, take precedence.",
+  "_comment": "Public Supabase client values for the web build. Both are public by design (they ship inside every app bundle; Row Level Security protects the data). NEVER put a service_role / sb_secret key here: scripts/check-web-env.js rejects it. This file wins over Vercel environment variables (a differing Vercel value is reported and ignored).",
   "EXPO_PUBLIC_SUPABASE_URL": "https://qpksgdxblvcfmzorvopf.supabase.co",
   "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_NJUjf5KVolB0AWeWMdliEg_MV0-spGQ"
 }

@@ -1,14 +1,25 @@
 #!/usr/bin/env node
-// Web export used locally, in CI and on Vercel. Fills EXPO_PUBLIC_SUPABASE_* from
-// scripts/web-public-config.json when the environment does not set them (environment wins),
-// checks them (scripts/check-web-env.js), then runs `expo export` for the web into site/app.
+// Web export used locally, in CI and on Vercel. The public Supabase values come from
+// scripts/web-public-config.json (the source of truth); an environment variable is used only when
+// the config leaves that value empty. Values set in the environment that differ from the config
+// are reported (never printed) and ignored. Then scripts/check-web-env.js checks the final values
+// and `expo export` builds the web app into site/app.
 const { spawnSync } = require('child_process');
 const path = require('path');
 
 const config = require('./web-public-config.json');
 const env = { ...process.env };
 for (const name of ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY']) {
-  if (!(env[name] || '').trim() && (config[name] || '').trim()) env[name] = config[name].trim();
+  const fromConfig = (config[name] || '').trim();
+  const fromEnv = (env[name] || '').trim();
+  if (fromConfig) {
+    if (fromEnv && fromEnv !== fromConfig) {
+      console.warn(`[export-web] ${name} is set in the environment (for example in Vercel) to a different value; it is ignored in favour of scripts/web-public-config.json. Remove it from Vercel to silence this.`);
+    }
+    env[name] = fromConfig;
+  } else if (fromEnv) {
+    env[name] = fromEnv;
+  }
 }
 
 const run = (cmd, args) => spawnSync(cmd, args, { stdio: 'inherit', env, cwd: path.resolve(__dirname, '..') }).status ?? 1;
