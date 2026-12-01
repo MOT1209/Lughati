@@ -47,6 +47,9 @@ export interface UsageRow {
   pricingTier: string | null;
   status: string;
   errorCode: string | null;
+  /** Short, fixed-format reason (model + error kind + HTTP status); never a provider response body. */
+  errorDetail: string | null;
+  userEmail: string | null;
   inputTokens: number;
   outputTokens: number;
   durationMs: number | null;
@@ -69,7 +72,7 @@ export interface Store {
   listModels(): Promise<RegistryModel[]>;
   getRoute(feature: Feature): Promise<TaskRoute | null>;
   reserve(userId: string, feature: Feature, dailyLimit: number, minuteLimit: number): Promise<{ outcome: 'ok' | 'daily' | 'minute'; logId: number | null }>;
-  finalizeLog(logId: number, fields: { status: 'ok' | 'error' | 'unavailable' | 'invalid'; modelId?: string; pricingTier?: string; inputTokens: number; outputTokens: number; durationMs: number; errorCode?: string }): Promise<void>;
+  finalizeLog(logId: number, fields: { status: 'ok' | 'error' | 'unavailable' | 'invalid'; modelId?: string; pricingTier?: string; inputTokens: number; outputTokens: number; durationMs: number; errorCode?: string; errorDetail?: string }): Promise<void>;
   logEvent(userId: string, feature: Feature, status: 'cache_hit' | 'invalid' | 'unavailable', errorCode?: string): Promise<void>;
   updateModelHealth(modelId: string, patch: { healthStatus: string; consecutiveFailures: number; healthCheckedAt: string }): Promise<void>;
   getConversation(userId: string, id: string): Promise<{ id: string; feature: string } | null>;

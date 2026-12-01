@@ -140,7 +140,7 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
   const s = {
     models: new Map(models.map((m) => [m.id, m])),
     routes: new Map<Feature, TaskRoute>(),
-    logs: [] as { id: number; user: string; feature: string; status: string; model?: string; tier?: string; inT?: number; outT?: number }[],
+    logs: [] as { id: number; user: string; feature: string; status: string; model?: string; tier?: string; inT?: number; outT?: number; code?: string | null; detail?: string | null }[],
     conversations: new Map<string, { id: string; user: string; feature: string }>(),
     messages: [] as { conv: string; role: string; content: string }[],
     exercises: [] as (StoredExercise & { hash: string; level: string; topic: string })[],
@@ -167,8 +167,8 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
       s.logs.push({ id: s.logs.length + 1, user, feature, status: 'reserved' });
       return { outcome: 'ok', logId: s.logs.length };
     },
-    finalizeLog: async (id, f) => void Object.assign(s.logs[id - 1]!, { status: f.status, model: f.modelId, tier: f.pricingTier, inT: f.inputTokens, outT: f.outputTokens }),
-    logEvent: async (user, feature, status) => void s.logs.push({ id: s.logs.length + 1, user, feature, status }),
+    finalizeLog: async (id, f) => void Object.assign(s.logs[id - 1]!, { status: f.status, model: f.modelId, tier: f.pricingTier, inT: f.inputTokens, outT: f.outputTokens, code: f.errorCode, detail: f.errorDetail }),
+    logEvent: async (user, feature, status, code) => void s.logs.push({ id: s.logs.length + 1, user, feature, status, code }),
     updateModelHealth: async (id, p) => void Object.assign(s.models.get(id)!, { healthStatus: p.healthStatus, consecutiveFailures: p.consecutiveFailures, healthCheckedAt: p.healthCheckedAt }),
     getConversation: async (user, id) => { const c = s.conversations.get(id); return c && c.user === user ? { id: c.id, feature: c.feature } : null; },
     createConversation: async (user, feature) => { const id = `00000000-0000-4000-8000-${String(s.conversations.size + 1).padStart(12, '0')}`; s.conversations.set(id, { id, user, feature }); return id; },
@@ -183,7 +183,7 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     upsertModel: async (p: AdminModelPatch, verifiedAt) => { const m = s.models.get(p.id) ?? model(p.id, { enabled: false, verifiedAt: null, pricingTier: 'unknown' }); s.models.set(p.id, { ...m, ...(p.pricingTier ? { pricingTier: p.pricingTier } : {}), ...(p.enabled !== undefined ? { enabled: p.enabled } : {}), ...(verifiedAt ? { verifiedAt } : {}) }); },
     setRoute: async (p: AdminRoutePatch) => void s.routes.set(p.task, { ...s.routes.get(p.task)!, ...p } as TaskRoute),
     usageOverview: async () => ({ totalUsers: 3, activeUsers7d: 2, requests24h: s.logs.length, requests7d: s.logs.length, byStatus24h: {}, byModel7d: {}, byFeature7d: {}, truncated: false }),
-    recentUsage: async (limit) => s.logs.slice(-limit).map((l) => ({ id: l.id, userId: l.user, feature: l.feature, modelId: l.model ?? null, pricingTier: l.tier ?? null, status: l.status, errorCode: null, inputTokens: l.inT ?? 0, outputTokens: l.outT ?? 0, durationMs: null, createdAt: NOW.toISOString() })),
+    recentUsage: async (limit) => s.logs.slice(-limit).map((l) => ({ id: l.id, userId: l.user, feature: l.feature, modelId: l.model ?? null, pricingTier: l.tier ?? null, status: l.status, errorCode: l.code ?? null, errorDetail: l.detail ?? null, userEmail: null, inputTokens: l.inT ?? 0, outputTokens: l.outT ?? 0, durationMs: null, createdAt: NOW.toISOString() })),
     listUsers: async () => [],
     setUserLimit: async (id, n) => void (n === null ? s.limits.delete(id) : s.limits.set(id, n)),
     setUserBanned: async (id, banned) => void (banned ? s.banned.add(id) : s.banned.delete(id)),
@@ -390,6 +390,49 @@ describe('gateway: the six features', () => {
     expect(s.recs).toHaveLength(1);
     const bad = await handleRequest({ body: { feature: 'planner', context: ctx, payload: { stats: { ...stats, accuracyPercent: 500 }, horizon: 'weekly' } }, caller }, deps(store, () => ({ content: json(plan) })).d);
     expect(bad.status).toBe(400);
+  });
+});
+
+describe('gateway: usage logging for the admin panel', () => {
+  it('logs a request that fails because the provider is not configured', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const res = await handleRequest({ body: tutorBody(), caller }, deps(store, () => ({}), { env: { ...env, apiKey: null } }).d);
+    expect(res.status).toBe(503);
+    expect(s.logs).toEqual([expect.objectContaining({ feature: 'tutor', status: 'unavailable', code: 'not_configured' })]);
+  });
+  it('records the model that failed and a fixed-format reason, never the provider body', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    const res = await handleRequest({ body: tutorBody(), caller }, deps(store, () => ({ status: 401, content: 'SECRET provider text' })).d);
+    expect(res.status).toBe(503);
+    const log = s.logs.at(-1)!;
+    expect(log).toMatchObject({ status: 'unavailable', code: 'provider_failed', model: 'b' });
+    expect(log.detail).toBe('b: auth (HTTP 401)');
+    expect(JSON.stringify(log)).not.toContain('SECRET');
+  });
+  it('explains a request with no usable model', async () => {
+    const { s, store } = fakeStore([model('a', { enabled: false }), model('b', { enabled: false })]);
+    await handleRequest({ body: tutorBody(), caller }, deps(store, () => ({})).d);
+    expect(s.logs.at(-1)).toMatchObject({ status: 'unavailable', code: 'no_model' });
+    expect(s.logs.at(-1)!.detail).toMatch(/no enabled/);
+  });
+  it('never leaves a reserved row behind when the request fails unexpectedly', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    store.addMessages = async () => { throw new Error('db_error'); };
+    await expect(handleRequest({ body: tutorBody(), caller }, deps(store, () => ({ content: 'hi' })).d)).rejects.toThrow('db_error');
+    expect(s.logs.at(-1)).toMatchObject({ status: 'error', code: 'internal' });
+  });
+});
+
+describe('gateway: routing rules', () => {
+  const adminCaller = { id: OTHER, role: 'admin' };
+  it('refuses the same model as primary and fallback, also when only one side changes', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    const d = deps(store, () => ({})).d;
+    expect(await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', primaryModel: 'a', fallbackModel: 'a' } }, caller: adminCaller }, d)).toMatchObject({ status: 400, body: { error: 'same_primary_fallback' } });
+    // the stored route is primary a / fallback b: setting the fallback alone to a must fail too
+    expect(await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', fallbackModel: 'a' } }, caller: adminCaller }, d)).toMatchObject({ status: 400 });
+    expect(s.routes.get('quiz')).toMatchObject({ primaryModel: 'a', fallbackModel: 'b' });
+    expect((await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', fallbackModel: null } }, caller: adminCaller }, d)).status).toBe(200);
   });
 });
 

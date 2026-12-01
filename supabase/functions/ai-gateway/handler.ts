@@ -55,7 +55,9 @@ export function callerFromUser(user: { id: string; app_metadata?: unknown; banne
 const reply = (status: number, body: unknown): Reply => ({ status, body });
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}): Reply => reply(status, { error, ...extra });
 
-type Generated<T> = { ok: true; value: T; model: RegistryModel; inputTokens: number; outputTokens: number } | { ok: false; error: 'no_model' | 'provider_failed' | 'invalid_output' | 'rate_limited'; };
+type Generated<T> =
+  | { ok: true; value: T; model: RegistryModel; inputTokens: number; outputTokens: number }
+  | { ok: false; error: 'no_model' | 'provider_failed' | 'invalid_output' | 'rate_limited'; model?: RegistryModel; detail?: string };
 
 export async function handleRequest(input: { body: unknown; caller: Caller | null }, deps: Deps): Promise<Reply> {
   const { caller } = input;
@@ -70,7 +72,11 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   const { context, payload } = envelope;
   const { store, env, now } = deps;
 
-  if (!env.apiKey || !env.baseUrl) return fail(503, 'ai_not_configured');
+  if (!env.apiKey || !env.baseUrl) {
+    // Logged so the admin panel shows why requests fail instead of a silent zero.
+    await store.logEvent(caller.id, feature, 'unavailable', 'not_configured');
+    return fail(503, 'ai_not_configured');
+  }
 
   // --- Reuse before spending: cached explanations and stored exercises cost no model request. ---
   if (payload.feature === 'quiz') {
@@ -120,8 +126,8 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   const route = await store.getRoute(feature);
   const models = await store.listModels();
   const started = now().getTime();
-  const finish = (status: 'ok' | 'error' | 'unavailable' | 'invalid', model: RegistryModel | null, inT: number, outT: number, code?: string) =>
-    store.finalizeLog(logId, { status, modelId: model?.id, pricingTier: model?.pricingTier, inputTokens: inT, outputTokens: outT, durationMs: now().getTime() - started, errorCode: code });
+  const finish = (status: 'ok' | 'error' | 'unavailable' | 'invalid', model: RegistryModel | null, inT: number, outT: number, code?: string, detail?: string) =>
+    store.finalizeLog(logId, { status, modelId: model?.id, pricingTier: model?.pricingTier, inputTokens: inT, outputTokens: outT, durationMs: now().getTime() - started, errorCode: code, errorDetail: detail });
 
   if (!route) {
     await finish('unavailable', null, 0, 0, 'no_route');
@@ -134,11 +140,12 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
     generate(deps, cfg, route, models, structured, maxTokens, [{ role: 'system', content: prompt.system }, ...history, { role: 'user', content: prompt.user }], validate);
 
   const unavailable = async (g: Extract<Generated<unknown>, { ok: false }>): Promise<Reply> => {
-    await finish(g.error === 'invalid_output' ? 'invalid' : 'unavailable', null, 0, 0, g.error);
+    await finish(g.error === 'invalid_output' ? 'invalid' : 'unavailable', g.model ?? null, 0, 0, g.error, g.detail);
     // Provider details are never forwarded; the user only learns that the service is unavailable.
     return fail(g.error === 'invalid_output' ? 502 : 503, g.error === 'invalid_output' ? 'invalid_output' : 'ai_unavailable');
   };
 
+  const runFeature = async (): Promise<Reply> => {
   switch (payload.feature) {
     case 'tutor': {
       const g = await run(tutorPrompt(context, payload.message), false, (t) => (t.length > 0 ? t : null));
@@ -179,7 +186,7 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
       const g = await run(pronunciationPrompt(context, payload.target, diff.missing, diff.substituted), true, (t) => validateTips(parseJsonLoose(t)));
       if (!g.ok) {
         // The text comparison is still useful without model advice.
-        await finish('unavailable', null, 0, 0, g.error);
+        await finish('unavailable', g.model ?? null, 0, 0, g.error, g.detail);
         return reply(200, { diff, tips: [], practiceWords: [], limitation: LIMITATION, source: 'local', adviceUnavailable: true });
       }
       await finish('ok', g.model, g.inputTokens, g.outputTokens);
@@ -192,6 +199,15 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
       await finish('ok', g.model, g.inputTokens, g.outputTokens);
       return reply(200, { ...g.value, source: 'ai', model: g.model.id });
     }
+  }
+  };
+
+  try {
+    return await runFeature();
+  } catch (error) {
+    // Never leave the log row 'reserved' when something unexpected fails mid-request.
+    await finish('error', null, 0, 0, 'internal', 'unexpected server error').catch(() => undefined);
+    throw error;
   }
 }
 
@@ -215,18 +231,22 @@ async function generate<T>(
   validate: (text: string) => T | null,
 ): Promise<Generated<T>> {
   const plan = planAttempts(route, models, deps.now(), structured);
-  if (plan.length === 0) return { ok: false, error: 'no_model' };
+  if (plan.length === 0) return { ok: false, error: 'no_model', detail: 'no enabled, verified model is routed to this feature' };
   let attempts = 0;
+  let lastModel: RegistryModel | undefined;
+  let detail = '';
   let sawInvalid = false;
   let sawRateLimit = false;
   for (const model of plan) {
     let retried = false;
     while (attempts < MAX_ATTEMPTS) {
       attempts += 1;
+      lastModel = model;
       try {
         const res = await chat(deps.fetch, cfg, model.modelId, messages, maxTokens);
         const value = validate(res.text);
         if (value === null) {
+          detail = `${model.id}: output failed validation`;
           sawInvalid = true;
           break; // bad output: try the next model, do not repeat the same one
         }
@@ -234,6 +254,8 @@ async function generate<T>(
         return { ok: true, value, model, inputTokens: res.inputTokens, outputTokens: res.outputTokens };
       } catch (error) {
         const kind = error instanceof ProviderError ? error.kind : 'unavailable';
+        // Only a fixed kind and the HTTP status: provider bodies are never stored.
+        detail = `${model.id}: ${kind}${error instanceof ProviderError && error.status ? ` (HTTP ${error.status})` : ''}`;
         if (kind === 'rate_limited') sawRateLimit = true;
         await deps.store.updateModelHealth(model.id, nextHealth(model, false, deps.now()));
         if (isTransient(kind) && !retried && plan.length === 1 && attempts < MAX_ATTEMPTS) {
@@ -245,8 +267,8 @@ async function generate<T>(
     }
     if (attempts >= MAX_ATTEMPTS) break;
   }
-  if (sawInvalid) return { ok: false, error: 'invalid_output' };
-  return { ok: false, error: sawRateLimit ? 'rate_limited' : 'provider_failed' };
+  if (sawInvalid) return { ok: false, error: 'invalid_output', model: lastModel, detail };
+  return { ok: false, error: sawRateLimit ? 'rate_limited' : 'provider_failed', model: lastModel, detail };
 }
 
 // ---------------- Administration (JWT app_metadata.role === 'admin' only) ----------------
@@ -272,6 +294,10 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
     case 'routing.set': {
       const patch = parseRoutePatch(body.route);
       if (!patch) return fail(400, 'invalid_request');
+      const current = await store.getRoute(patch.task);
+      const primary = patch.primaryModel !== undefined ? patch.primaryModel : current?.primaryModel ?? null;
+      const fallback = patch.fallbackModel !== undefined ? patch.fallbackModel : current?.fallbackModel ?? null;
+      if (primary !== null && primary === fallback) return fail(400, 'same_primary_fallback');
       await store.setRoute(patch);
       return reply(200, { ok: true });
     }

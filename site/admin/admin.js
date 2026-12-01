@@ -18,7 +18,16 @@
   var SESSION_STORE = 'lughati-admin-session';
 
   var root = document.getElementById('app');
-  var state = { tab: 'overview', session: null, notice: '', info: '', page: 1 };
+  var TAB_IDS = TABS.map(function (t) { return t[0]; });
+  function tabFromHash() {
+    var h = String(location.hash || '').replace('#', '');
+    return TAB_IDS.indexOf(h) >= 0 ? h : 'overview';
+  }
+  var state = { tab: tabFromHash(), session: null, notice: '', info: '', page: 1 };
+  window.addEventListener('hashchange', function () {
+    var next = tabFromHash();
+    if (next !== state.tab && state.session) { state.tab = next; state.notice = ''; state.info = ''; render(); }
+  });
 
   // ---------- helpers ----------
   function el(tag, props) {
@@ -120,6 +129,7 @@
     if (code === 'cannot_enable_unverified') return 'غير مسموح: يلزم سعر معروف وتوثيق قبل تفعيل النموذج.';
     if (code === 'cannot_ban_self') return 'لا يمكنك حظر حسابك أنت.';
     if (code === 'cannot_ban_admin') return 'لا يمكن حظر حساب مشرف من اللوحة.';
+    if (code === 'same_primary_fallback') return 'لا يجوز أن يكون النموذج الاحتياطي هو النموذج الأساسي نفسه.';
     if (err && (err.status === 401 || err.status === 403)) return 'هذا الحساب ليس مشرفاً أو انتهت الجلسة.';
     if (err && err.status === 400) return 'رفض الخادم هذا التغيير.';
     if (err && err.status === 503) return 'مزوّد الذكاء الاصطناعي غير مُهيّأ على الخادم.';
@@ -145,6 +155,13 @@
   }
   function chip(label, selected, onClick) {
     return el('button', { type: 'button', class: 'chip' + (selected ? ' on' : ''), 'aria-pressed': selected ? 'true' : 'false', onclick: onClick, text: label });
+  }
+  // A two-state switch: the label never changes, the state is shown by aria-pressed and the visual track.
+  function toggle(label, on, onClick) {
+    return el('button', { type: 'button', class: 'toggle', 'aria-pressed': on ? 'true' : 'false', onclick: onClick },
+      el('span', { class: 'track', 'aria-hidden': 'true' }, el('span', { class: 'thumb' })),
+      el('span', { text: label }),
+      el('span', { class: 'state', text: on ? 'مفعّل' : 'معطّل' }));
   }
   function card() {
     var c = el('section', { class: 'card' });
@@ -269,15 +286,21 @@
               var route2 = { task: task }; route2[f[0]] = null;
               act(function () { return admin({ admin: 'routing.set', route: route2 }); });
             }));
+            var other = f[0] === 'primaryModel' ? route.fallbackModel : route.primaryModel;
             usable.forEach(function (m) {
-              row.appendChild(chip(m.id, route[f[0]] === m.id, function () {
+              var c2 = chip(m.id, route[f[0]] === m.id, function () {
                 var route2 = { task: task }; route2[f[0]] = m.id;
                 act(function () { return admin({ admin: 'routing.set', route: route2 }); });
-              }));
+              });
+              if (other && other === m.id) {
+                c2.disabled = true;
+                c2.title = f[0] === 'primaryModel' ? 'مستخدم كاحتياطي لهذه الميزة' : 'مستخدم كأساسي لهذه الميزة';
+              }
+              row.appendChild(c2);
             });
             c.appendChild(row);
           });
-          c.appendChild(chip(route.allowPaid ? 'المدفوع مسموح' : 'المجاني فقط', route.allowPaid === true, function () {
+          c.appendChild(toggle('المجاني فقط', route.allowPaid !== true, function () {
             act(function () { return admin({ admin: 'routing.set', route: { task: task, allowPaid: !route.allowPaid } }); });
           }));
           host.appendChild(c);
@@ -418,7 +441,11 @@
     clear(root);
     var nav = el('nav', { class: 'row tabs', 'aria-label': 'الأقسام' });
     TABS.forEach(function (t) {
-      nav.appendChild(chip(t[1], state.tab === t[0], function () { state.tab = t[0]; state.notice = ''; state.info = ''; render(); }));
+      nav.appendChild(chip(t[1], state.tab === t[0], function () {
+        state.tab = t[0]; state.notice = ''; state.info = '';
+        if (location.hash !== '#' + t[0]) history.replaceState(null, '', '#' + t[0]);
+        render();
+      }));
     });
     var host = el('main', { class: 'host' });
     root.appendChild(el('header', { class: 'top' }, el('h1', { text: 'لوحة تحكم لغتي' }), button('خروج', function () { saveSession(null); render(); })));

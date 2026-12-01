@@ -53,7 +53,7 @@ export function createSupabaseStore(db: SupabaseClient): Store {
       must(
         await db
           .from('ai_usage_logs')
-          .update({ status: f.status, model_id: f.modelId ?? null, pricing_tier: f.pricingTier ?? null, input_tokens: f.inputTokens, output_tokens: f.outputTokens, duration_ms: f.durationMs, error_code: f.errorCode ?? null })
+          .update({ status: f.status, model_id: f.modelId ?? null, pricing_tier: f.pricingTier ?? null, input_tokens: f.inputTokens, output_tokens: f.outputTokens, duration_ms: f.durationMs, error_code: f.errorCode ?? null, error_detail: f.errorDetail ? f.errorDetail.slice(0, 300) : null })
           .eq('id', logId),
       );
     },
@@ -179,6 +179,9 @@ export function createSupabaseStore(db: SupabaseClient): Store {
     },
     async recentUsage(limit: number): Promise<UsageRow[]> {
       const rows = must(await db.from('ai_usage_logs').select('*').order('id', { ascending: false }).limit(limit)) as Row[];
+      const emails = new Map<string, string>();
+      const listed = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      for (const u of listed.data?.users ?? []) if (u.email) emails.set(u.id, u.email);
       return rows.map((r) => ({
         id: r.id as number,
         userId: r.user_id as string,
@@ -187,6 +190,8 @@ export function createSupabaseStore(db: SupabaseClient): Store {
         pricingTier: (r.pricing_tier as string | null) ?? null,
         status: r.status as string,
         errorCode: (r.error_code as string | null) ?? null,
+        errorDetail: (r.error_detail as string | null) ?? null,
+        userEmail: emails.get(r.user_id as string) ?? null,
         inputTokens: (r.input_tokens as number) ?? 0,
         outputTokens: (r.output_tokens as number) ?? 0,
         durationMs: (r.duration_ms as number | null) ?? null,

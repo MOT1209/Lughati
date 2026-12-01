@@ -29,7 +29,13 @@
   .btn.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
   .btn.danger { background: var(--error-bg); color: var(--error); border-color: var(--error-bg); }
   .chip.on { background: var(--primary-muted); border-color: var(--primary); color: var(--primary); }
-  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn:disabled, .chip:disabled { opacity: .5; cursor: not-allowed; }
+  .toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+  .toggle .track { position: relative; width: 44px; height: 24px; border-radius: 12px; background: var(--border); transition: background .15s; flex: none; }
+  .toggle .thumb { position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); transition: inset-inline-start .15s; }
+  .toggle[aria-pressed="true"] .track { background: var(--primary); }
+  .toggle[aria-pressed="true"] .thumb { inset-inline-start: 23px; }
+  .toggle .state { font-size: 13px; color: var(--muted); }
   :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
   .note { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--primary-muted); }
   .note.err { background: var(--error-bg); color: var(--error); }
