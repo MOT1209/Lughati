@@ -1,10 +1,11 @@
 import { compareWords } from './diff.ts';
-import { callerFromUser, handleRequest, type Deps, type GatewayEnv } from './handler.ts';
+import { aggregateModelStats, aggregateUsage } from './usageStats.ts';
+import { callerFromUser, handleHealthCheck, handleRequest, withExtra, type Deps, type GatewayEnv } from './handler.ts';
 import { chat, ProviderError } from './provider.ts';
 import { isUsable, MAX_ATTEMPTS, planAttempts } from './registry.ts';
 import { parseEnvelope } from './request.ts';
 import { parseJsonLoose, validateExercises, validatePlanner, validateSpeaking, validateTips, validateWriting } from './schemas.ts';
-import type { AdminModelPatch, AdminRoutePatch, Store, StoredExercise } from './store.ts';
+import type { AdminModelPatch, AdminRoutePatch, AuditRow, Store, StoredExercise } from './store.ts';
 import type { Feature, RegistryModel, TaskRoute } from './types.ts';
 
 const NOW = new Date('2026-11-04T10:00:00Z');
@@ -140,7 +141,7 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
   const s = {
     models: new Map(models.map((m) => [m.id, m])),
     routes: new Map<Feature, TaskRoute>(),
-    logs: [] as { id: number; user: string; feature: string; status: string; model?: string; tier?: string; inT?: number; outT?: number }[],
+    logs: [] as { id: number; user: string; feature: string; status: string; model?: string; tier?: string; inT?: number; outT?: number; code?: string | null; detail?: string | null }[],
     conversations: new Map<string, { id: string; user: string; feature: string }>(),
     messages: [] as { conv: string; role: string; content: string }[],
     exercises: [] as (StoredExercise & { hash: string; level: string; topic: string })[],
@@ -152,6 +153,10 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     limits: new Map<string, number>(),
     banned: new Set<string>(),
     roles: new Map<string, string>(),
+    lastFilter: undefined as unknown,
+    audit: [] as AuditRow[],
+    prompts: new Map<Feature, string>(),
+    lastQuery: undefined as string | undefined,
   };
   (['tutor', 'speaking', 'writing', 'quiz', 'pronunciation', 'planner'] as Feature[]).forEach((f) => s.routes.set(f, { task: f, primaryModel: 'a', fallbackModel: 'b', allowPaid: false, maxOutputTokens: 600, ...routes[f] }));
   const store: Store = {
@@ -167,8 +172,8 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
       s.logs.push({ id: s.logs.length + 1, user, feature, status: 'reserved' });
       return { outcome: 'ok', logId: s.logs.length };
     },
-    finalizeLog: async (id, f) => void Object.assign(s.logs[id - 1]!, { status: f.status, model: f.modelId, tier: f.pricingTier, inT: f.inputTokens, outT: f.outputTokens }),
-    logEvent: async (user, feature, status) => void s.logs.push({ id: s.logs.length + 1, user, feature, status }),
+    finalizeLog: async (id, f) => void Object.assign(s.logs[id - 1]!, { status: f.status, model: f.modelId, tier: f.pricingTier, inT: f.inputTokens, outT: f.outputTokens, code: f.errorCode, detail: f.errorDetail }),
+    logEvent: async (user, feature, status, code) => void s.logs.push({ id: s.logs.length + 1, user, feature, status, code }),
     updateModelHealth: async (id, p) => void Object.assign(s.models.get(id)!, { healthStatus: p.healthStatus, consecutiveFailures: p.consecutiveFailures, healthCheckedAt: p.healthCheckedAt }),
     getConversation: async (user, id) => { const c = s.conversations.get(id); return c && c.user === user ? { id: c.id, feature: c.feature } : null; },
     createConversation: async (user, feature) => { const id = `00000000-0000-4000-8000-${String(s.conversations.size + 1).padStart(12, '0')}`; s.conversations.set(id, { id, user, feature }); return id; },
@@ -182,12 +187,20 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     cachePut: async (k, _c, content) => void s.cache.set(k, content),
     upsertModel: async (p: AdminModelPatch, verifiedAt) => { const m = s.models.get(p.id) ?? model(p.id, { enabled: false, verifiedAt: null, pricingTier: 'unknown' }); s.models.set(p.id, { ...m, ...(p.pricingTier ? { pricingTier: p.pricingTier } : {}), ...(p.enabled !== undefined ? { enabled: p.enabled } : {}), ...(verifiedAt ? { verifiedAt } : {}) }); },
     setRoute: async (p: AdminRoutePatch) => void s.routes.set(p.task, { ...s.routes.get(p.task)!, ...p } as TaskRoute),
-    usageOverview: async () => ({ totalUsers: 3, activeUsers7d: 2, requests24h: s.logs.length, requests7d: s.logs.length, byStatus24h: {}, byModel7d: {}, byFeature7d: {}, truncated: false }),
-    recentUsage: async (limit) => s.logs.slice(-limit).map((l) => ({ id: l.id, userId: l.user, feature: l.feature, modelId: l.model ?? null, pricingTier: l.tier ?? null, status: l.status, errorCode: null, inputTokens: l.inT ?? 0, outputTokens: l.outT ?? 0, durationMs: null, createdAt: NOW.toISOString() })),
-    listUsers: async () => [],
+    usageOverview: async () => ({ totalUsers: 3, activeUsers7d: 2, requests24h: s.logs.length, requests7d: s.logs.length, byStatus24h: {}, byModel7d: {}, byFeature7d: {}, truncated: false, daily30d: [], errorRate7d: 0, inputTokens7d: 0, outputTokens7d: 0, generatedAt: NOW.toISOString() }),
+    modelStats: async () => ({ a: { requests: 2, failures: 1, avgDurationMs: 300 } }),
+    recentUsage: async (limit, filter) => { s.lastFilter = filter; return s.logs.filter((l) => !filter?.feature || l.feature === filter.feature).slice(-limit).map((l) => ({ id: l.id, userId: l.user, feature: l.feature, modelId: l.model ?? null, pricingTier: l.tier ?? null, status: l.status, errorCode: l.code ?? null, errorDetail: l.detail ?? null, userEmail: null, inputTokens: l.inT ?? 0, outputTokens: l.outT ?? 0, durationMs: null, createdAt: NOW.toISOString() })); },
+    listUsers: async (_p, _pp, _n, query) => { s.lastQuery = query; return []; },
     setUserLimit: async (id, n) => void (n === null ? s.limits.delete(id) : s.limits.set(id, n)),
     setUserBanned: async (id, banned) => void (banned ? s.banned.add(id) : s.banned.delete(id)),
     getUserRole: async (id) => s.roles.get(id) ?? null,
+    getUserLimit: async (id) => s.limits.get(id) ?? null,
+    getUserBanned: async (id) => s.banned.has(id),
+    audit: async (e) => void s.audit.push({ ...e, id: s.audit.length + 1, createdAt: NOW.toISOString() }),
+    listAudit: async (limit) => [...s.audit].reverse().slice(0, limit),
+    getPromptExtra: async (f) => s.prompts.get(f) ?? null,
+    listPromptExtras: async () => [...s.prompts.entries()].map(([feature, text]) => ({ feature, text, updatedAt: NOW.toISOString() })),
+    setPromptExtra: async (f, text) => void (text === null ? s.prompts.delete(f) : s.prompts.set(f, text)),
   };
   return { s, store };
 }
@@ -390,6 +403,140 @@ describe('gateway: the six features', () => {
     expect(s.recs).toHaveLength(1);
     const bad = await handleRequest({ body: { feature: 'planner', context: ctx, payload: { stats: { ...stats, accuracyPercent: 500 }, horizon: 'weekly' } }, caller }, deps(store, () => ({ content: json(plan) })).d);
     expect(bad.status).toBe(400);
+  });
+});
+
+describe('gateway: usage logging for the admin panel', () => {
+  it('logs a request that fails because the provider is not configured', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const res = await handleRequest({ body: tutorBody(), caller }, deps(store, () => ({}), { env: { ...env, apiKey: null } }).d);
+    expect(res.status).toBe(503);
+    expect(s.logs).toEqual([expect.objectContaining({ feature: 'tutor', status: 'unavailable', code: 'not_configured' })]);
+  });
+  it('records the model that failed and a fixed-format reason, never the provider body', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    const res = await handleRequest({ body: tutorBody(), caller }, deps(store, () => ({ status: 401, content: 'SECRET provider text' })).d);
+    expect(res.status).toBe(503);
+    const log = s.logs.at(-1)!;
+    expect(log).toMatchObject({ status: 'unavailable', code: 'provider_failed', model: 'b' });
+    expect(log.detail).toBe('b: auth (HTTP 401)');
+    expect(JSON.stringify(log)).not.toContain('SECRET');
+  });
+  it('explains a request with no usable model', async () => {
+    const { s, store } = fakeStore([model('a', { enabled: false }), model('b', { enabled: false })]);
+    await handleRequest({ body: tutorBody(), caller }, deps(store, () => ({})).d);
+    expect(s.logs.at(-1)).toMatchObject({ status: 'unavailable', code: 'no_model' });
+    expect(s.logs.at(-1)!.detail).toMatch(/no enabled/);
+  });
+  it('never leaves a reserved row behind when the request fails unexpectedly', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    store.addMessages = async () => { throw new Error('db_error'); };
+    await expect(handleRequest({ body: tutorBody(), caller }, deps(store, () => ({ content: 'hi' })).d)).rejects.toThrow('db_error');
+    expect(s.logs.at(-1)).toMatchObject({ status: 'error', code: 'internal' });
+  });
+});
+
+describe('gateway: routing rules', () => {
+  const adminCaller = { id: OTHER, role: 'admin' };
+  it('refuses the same model as primary and fallback, also when only one side changes', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    const d = deps(store, () => ({})).d;
+    expect(await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', primaryModel: 'a', fallbackModel: 'a' } }, caller: adminCaller }, d)).toMatchObject({ status: 400, body: { error: 'same_primary_fallback' } });
+    // the stored route is primary a / fallback b: setting the fallback alone to a must fail too
+    expect(await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', fallbackModel: 'a' } }, caller: adminCaller }, d)).toMatchObject({ status: 400 });
+    expect(s.routes.get('quiz')).toMatchObject({ primaryModel: 'a', fallbackModel: 'b' });
+    expect((await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', fallbackModel: null } }, caller: adminCaller }, d)).status).toBe(200);
+  });
+});
+
+describe('admin statistics (pure)', () => {
+  const at = (hoursAgo: number) => new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString();
+  const row = (hoursAgo: number, status: string, model: string | null = 'a', tokens: [number, number] = [10, 5], ms: number | null = 200) => ({ user_id: hoursAgo > 100 ? 'u2' : 'u1', feature: 'tutor', model_id: model, status, input_tokens: tokens[0], output_tokens: tokens[1], duration_ms: ms, created_at: at(hoursAgo) });
+  it('counts requests, errors, tokens and a 30-day series; rate limits and cache hits are not requests', () => {
+    const o = aggregateUsage([row(1, 'ok'), row(2, 'unavailable'), row(3, 'rate_limited', null, [0, 0]), row(4, 'cache_hit', null, [0, 0]), row(50, 'ok'), row(400, 'ok')], NOW, false);
+    expect(o).toMatchObject({ requests24h: 2, requests7d: 3, inputTokens7d: 30, outputTokens7d: 15, activeUsers7d: 1 });
+    expect(o.errorRate7d).toBeCloseTo(1 / 3);
+    expect(o.daily30d).toHaveLength(30);
+    expect(o.daily30d.reduce((n, d) => n + d.requests, 0)).toBe(4);
+    expect(o.daily30d.reduce((n, d) => n + d.errors, 0)).toBe(1);
+    expect(o.daily30d.at(-1)!.date).toBe(NOW.toISOString().slice(0, 10));
+  });
+  it('model statistics: failures are anything but ok, latency is the mean of known durations', () => {
+    expect(aggregateModelStats([row(1, 'ok', 'a', [1, 1], 100), row(1, 'error', 'a', [1, 1], 300), row(1, 'ok', 'a', [1, 1], null), row(1, 'ok', null)])).toEqual({ a: { requests: 3, failures: 1, avgDurationMs: 200 } });
+  });
+});
+
+describe('gateway: admin filters and search', () => {
+  const adminCaller = { id: OTHER, role: 'admin' };
+  it('validates usage filters and passes them to the store', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    expect((await handleRequest({ body: { admin: 'usage.recent', filter: { feature: 'tutor', status: 'ok', from: '2026-11-01' } }, caller: adminCaller }, d)).status).toBe(200);
+    expect(s.lastFilter).toMatchObject({ feature: 'tutor', status: 'ok', from: '2026-11-01T00:00:00.000Z' });
+    for (const bad of [{ feature: 'x' }, { status: 'weird' }, { modelId: 'BAD ID' }, { userId: 'nope' }, { from: 'not a date' }, 'x']) {
+      expect((await handleRequest({ body: { admin: 'usage.recent', filter: bad }, caller: adminCaller }, d)).status).toBe(400);
+    }
+  });
+  it('searches users by e-mail and lists models with their statistics', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    await handleRequest({ body: { admin: 'users.list', query: '  Learner@ ' }, caller: adminCaller }, d);
+    expect(s.lastQuery).toBe('Learner@');
+    expect((await handleRequest({ body: { admin: 'models.list' }, caller: adminCaller }, d)).body).toMatchObject({ stats: { a: { failures: 1 } } });
+  });
+});
+
+describe('admin phase 3: audit log, prompt additions, scheduled health check', () => {
+  const adminCaller = { id: OTHER, role: 'admin', email: 'boss@example.com' };
+  const user = '33333333-3333-4333-8333-333333333333';
+  it('records every administrative change with who, what, before and after', async () => {
+    const { s, store } = fakeStore([model('a'), model('b'), model('x', { enabled: false, verifiedAt: null, pricingTier: 'unknown' })]);
+    const d = deps(store, () => ({})).d;
+    await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', fallbackModel: null } }, caller: adminCaller }, d);
+    await handleRequest({ body: { admin: 'users.setLimit', userId: user, dailyRequests: 7 }, caller: adminCaller }, d);
+    await handleRequest({ body: { admin: 'users.setBanned', userId: user, banned: true }, caller: adminCaller }, d);
+    await handleRequest({ body: { admin: 'models.upsert', model: { id: 'x', pricingTier: 'free', verified: true } }, caller: adminCaller }, d);
+    expect(s.audit.map((a) => a.action)).toEqual(['routing.set', 'users.setLimit', 'users.setBanned', 'models.upsert']);
+    expect(s.audit[0]).toMatchObject({ adminId: OTHER, adminEmail: 'boss@example.com', target: 'quiz', before: { fallbackModel: 'b' }, after: { fallbackModel: null } });
+    expect(s.audit[1]).toMatchObject({ before: { dailyRequests: null }, after: { dailyRequests: 7 } });
+    expect(s.audit[2]).toMatchObject({ before: { banned: false }, after: { banned: true } });
+    // a rejected change is not recorded
+    await handleRequest({ body: { admin: 'routing.set', route: { task: 'quiz', primaryModel: 'a', fallbackModel: 'a' } }, caller: adminCaller }, d);
+    expect(s.audit).toHaveLength(4);
+    const listed = await handleRequest({ body: { admin: 'audit.list' }, caller: adminCaller }, d);
+    expect((listed.body as { rows: AuditRow[] }).rows[0]!.action).toBe('models.upsert');
+    expect((await handleRequest({ body: { admin: 'audit.list' }, caller }, d)).status).toBe(403);
+  });
+  it('appends admin instructions after the built-in prompt, and restores the default', async () => {
+    const { store } = fakeStore([model('a')]);
+    const { d, fetchFn } = deps(store, () => ({ content: 'ok' }));
+    expect((await handleRequest({ body: { admin: 'prompts.set', feature: 'tutor', text: '  كن مختصراً.  ' }, caller: adminCaller }, d)).status).toBe(200);
+    await handleRequest({ body: tutorBody('سؤال جديد تماماً'), caller }, d);
+    const sent = JSON.parse(fetchFn.mock.calls.at(-1)![1].body as string) as { messages: { role: string; content: string }[] };
+    expect(sent.messages[0]!.content.endsWith('كن مختصراً.')).toBe(true);
+    expect(sent.messages[0]!.content.indexOf('Additional instructions')).toBeGreaterThan(100);
+    const list = await handleRequest({ body: { admin: 'prompts.list' }, caller: adminCaller }, d);
+    expect(list.body).toMatchObject({ extras: [{ feature: 'tutor', text: 'كن مختصراً.' }] });
+    expect(Object.keys((list.body as { defaults: Record<string, string> }).defaults)).toHaveLength(6);
+    expect((await handleRequest({ body: { admin: 'prompts.set', feature: 'tutor', text: null }, caller: adminCaller }, d)).status).toBe(200);
+    expect((await handleRequest({ body: { admin: 'prompts.list' }, caller: adminCaller }, d)).body).toMatchObject({ extras: [] });
+    for (const bad of [{ feature: 'nope', text: 'x' }, { feature: 'tutor', text: '' }, { feature: 'tutor', text: 'x'.repeat(2001) }, { feature: 'tutor', text: 5 }]) {
+      expect((await handleRequest({ body: { admin: 'prompts.set', ...bad }, caller: adminCaller }, d)).status).toBe(400);
+    }
+    expect(withExtra('SYS', null)).toBe('SYS');
+  });
+  it('the scheduled health check needs the shared token and marks unlisted models down', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    const d = deps(store, () => ({})).d;
+    const token = 'a-long-random-health-token';
+    expect((await handleHealthCheck(null, token, d)).status).toBe(403);
+    expect((await handleHealthCheck('wrong-token-of-same-size!!', token, d)).status).toBe(403);
+    expect((await handleHealthCheck(token, null, d)).status).toBe(403);
+    expect((await handleHealthCheck('short', 'short', d)).status).toBe(403);
+    const ok = await handleHealthCheck(token, token, d);
+    expect(ok).toMatchObject({ status: 200, body: { down: ['b'] } });
+    expect(s.models.get('b')).toMatchObject({ healthStatus: 'down' });
+    expect(s.models.get('a')).toMatchObject({ healthStatus: 'ok' });
   });
 });
 

@@ -199,6 +199,23 @@ set local role anon;
 select pg_temp.must_fail('anon cannot read whiteboards', $s$select * from public.whiteboards$s$);
 reset role;
 
+-- 6d. Routing: the fallback model must differ from the primary model (table owner, RLS not involved).
+select pg_temp.must_fail('primary and fallback cannot be the same model', $s$update public.ai_task_routing set primary_model = 'glm-5.3-flash-free', fallback_model = 'glm-5.3-flash-free' where task = 'quiz'$s$);
+select pg_temp.must_affect('distinct primary and fallback are accepted', $s$update public.ai_task_routing set primary_model = 'glm-5.3-flash-free', fallback_model = 'deepseek-v4.1-flash-free' where task = 'quiz'$s$, 1);
+-- Failure reasons are short and fixed-format.
+select pg_temp.must_fail('error_detail is capped at 300 characters', $s$insert into public.ai_usage_logs (user_id, feature, status, error_detail) select a, 'tutor', 'error', repeat('x', 301) from _ids$s$);
+
+-- 6e. Admin audit log and prompt additions are service-role only.
+set local role authenticated;
+select pg_temp.login('aaaaaaaa-0000-4000-8000-000000000001');
+select pg_temp.must_fail('users cannot read the audit log', $s$select * from public.admin_audit_log$s$);
+select pg_temp.must_fail('users cannot write the audit log', $s$insert into public.admin_audit_log (action) values ('x')$s$);
+select pg_temp.must_fail('users cannot read prompt additions', $s$select * from public.ai_prompt_overrides$s$);
+select pg_temp.must_fail('users cannot run the health ping', $s$select public.ai_health_ping()$s$);
+reset role;
+select pg_temp.must_fail('prompt additions are capped at 2000 characters', $s$insert into public.ai_prompt_overrides (feature, extra_instructions) values ('tutor', repeat('x', 2001))$s$);
+select pg_temp.must_affect('the health ping is a no-op without Vault secrets', $s$select public.ai_health_ping()$s$, 1);
+
 -- 7. Account deletion removes the caller's data (cascade) and nobody else's.
 reset role;
 set local role authenticated;

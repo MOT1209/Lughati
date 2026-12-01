@@ -3,11 +3,11 @@
 // Secrets (supabase secrets set …): OPENCODE_ZEN_API_KEY, OPENCODE_ZEN_BASE_URL (take both from
 // the provider's official docs), optional OPENCODE_ZEN_MODELS_URL (full model-list URL when it does not
 // sit under the base URL), optional AI_ALLOWED_ORIGINS (web app origins, e.g. https://app.example.com), optional AI_DAILY_REQUEST_LIMIT, AI_MINUTE_LIMIT,
-// AI_MAX_OUTPUT_TOKENS, AI_REQUEST_TIMEOUT_MS. SUPABASE_* are injected by the platform.
+// AI_MAX_OUTPUT_TOKENS, AI_REQUEST_TIMEOUT_MS, HEALTH_CHECK_TOKEN (hourly model check, >= 16 chars). SUPABASE_* are injected by the platform.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { corsHeaders, parseAllowedOrigins } from './cors.ts';
-import { callerFromUser, handleRequest, type GatewayEnv } from './handler.ts';
+import { callerFromUser, handleHealthCheck, handleRequest, type GatewayEnv } from './handler.ts';
 import { LIMITS } from './types.ts';
 import { createSupabaseStore } from './supabaseStore.ts';
 
@@ -52,8 +52,14 @@ Deno.serve(async (req: Request) => {
     maxOutputCap: num('AI_MAX_OUTPUT_TOKENS', 700, 50, 4000),
   };
   const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const deps = { store: createSupabaseStore(admin), fetch: fetch as never, env, now: () => new Date(), sha256 };
   try {
-    const res = await handleRequest({ body, caller }, { store: createSupabaseStore(admin), fetch: fetch as never, env, now: () => new Date(), sha256 });
+    // Hourly pg_cron call (migration 20261202000002): authorised by HEALTH_CHECK_TOKEN, not by a user.
+    if (body && typeof body === 'object' && (body as { health?: unknown }).health === 'check') {
+      const res = await handleHealthCheck(req.headers.get('x-health-token'), Deno.env.get('HEALTH_CHECK_TOKEN') ?? null, deps);
+      return json(res.status, res.body);
+    }
+    const res = await handleRequest({ body, caller }, deps);
     return json(res.status, res.body);
   } catch {
     // Internal details (provider/database errors) are never returned to the client.

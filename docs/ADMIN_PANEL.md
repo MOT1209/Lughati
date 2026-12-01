@@ -29,3 +29,28 @@
 
 ## ملاحظة معروفة
 `models.refresh` يطلب `{OPENCODE_ZEN_BASE_URL}/models`. مع القيمة `https://opencode.ai/inference/openai/v1` قد لا يوجد هذا المسار (قائمة النماذج المنشورة على `https://opencode.ai/inference/v1/models`)؛ إن فشل «فحص التوفّر» فاضبط السر الاختياري `OPENCODE_ZEN_MODELS_URL` على العنوان الكامل لقائمة النماذج.
+
+## تحسينات اللوحة (فرع admin-improvements، 2026-12-02)
+- **سجل الاستخدام:** الدالة تسجّل الآن كل طلب، ومنه ما يفشل قبل الوصول إلى نموذج (`not_configured`)، مع النموذج الفاشل وسبب ثابت الصيغة في `ai_usage_logs.error_detail` (النموذج + نوع الخطأ + رمز HTTP، لا نص المزوّد أبداً). سبب «0 طلبات» سابقاً: الدالة كانت ترد `503` قبل أي تسجيل لأن سرّي المزوّد لم يُضبطا.
+- **التوجيه:** يُرفض النموذج نفسه أساسياً واحتياطياً (في الخادم `same_primary_fallback`، وبقيد CHECK في القاعدة، وتعطيل الخيار في الواجهة).
+- **الصلاحيات:** كل إجراء إداري يتحقق في الدالة من دور المستخدم كما يقرؤه خادم المصادقة من `auth.users` (`auth.getUser()`)، ويرجع 403 لغير المشرف.
+- **أقسام جديدة:** «التعليمات» (تعليمات إضافية تُلحق بعد تعليمات النظام الأصلية، مع «استعادة الافتراضي») و«سجل التدقيق» (`admin_audit_log`: من، ماذا، قبل، بعد، متى).
+- **اختبار الواجهة:** `node scripts/admin-smoke.js` (خادم وهمي، 25 فحصاً لكل عرض، تحت CSP الإنتاج).
+
+### تفعيل (مرة واحدة، من جهازك)
+```powershell
+git checkout main; git pull origin main
+supabase db push                      # الهجرتان 20261202000001 و20261202000002
+supabase functions deploy ai-gateway
+```
+### الفحص الآلي كل ساعة (اختياري)
+يطلب قائمة نماذج المزوّد (بلا رموز ولا تكلفة) ويعلّم الغائب «متوقف»، فيظهر التنبيه أعلى اللوحة.
+1. اختر رمزاً عشوائياً طويلاً (32 حرفاً على الأقل) وضعه سراً للدالة:
+   `supabase secrets set HEALTH_CHECK_TOKEN=<الرمز>`
+2. في SQL Editor أنشئ أسرار Vault الثلاثة (المفتاح هو مفتاح anon العام بصيغة JWT من Project Settings ← API ← Legacy):
+   ```sql
+   select vault.create_secret('https://qpksgdxblvcfmzorvopf.supabase.co', 'project_url');
+   select vault.create_secret('<anon JWT>', 'anon_key');
+   select vault.create_secret('<الرمز نفسه>', 'health_check_token');
+   ```
+3. المهمة `ai-health-hourly` مجدولة بالهجرة (الدقيقة 17 من كل ساعة) ولا تفعل شيئاً حتى توجد الأسرار. تحقق: `select * from cron.job_run_details order by start_time desc limit 5;`

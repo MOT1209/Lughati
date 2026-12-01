@@ -5,44 +5,84 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>لوحة تحكم لغتي</title>
+<link rel="icon" type="image/png" href="/assets/favicon.png">
 <style>
   @font-face { font-family: "Cairo"; font-weight: 400; font-display: swap; src: url(/assets/fonts/Cairo_400Regular.ttf) format("truetype"); }
   @font-face { font-family: "Cairo"; font-weight: 700; font-display: swap; src: url(/assets/fonts/Cairo_700Bold.ttf) format("truetype"); }
+  /* Text pairs meet WCAG AA (4.5:1) and control borders 3:1; checked by scripts/admin-smoke.js. */
   :root {
     --bg: #f6f8f7; --surface: #ffffff; --text: #14201e; --muted: #4b5d5a; --primary: #0a4e49; --on-primary: #ffffff;
-    --border: #b9c7c4; --primary-muted: #d6f0ec; --error: #b42318; --error-bg: #fde8e6;
+    --border: #6e807c; --line: #d3dedb; --primary-muted: #d6f0ec; --error: #b42318; --error-bg: #fde8e6;
+    --warn: #7a4a00; --warn-bg: #fff1d6; --ok: #0a6b4f; --bar: #0a4e49; --bar-err: #b42318; --skeleton: #e4ebe9;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0e1615; --surface: #16211f; --text: #e8f0ee; --muted: #a9bcb8; --primary: #7fd6cc; --on-primary: #06201d; --border: #3b4f4b; --primary-muted: #143c38; --error: #ffb4ab; --error-bg: #4a1d19; }
+    :root {
+      --bg: #0e1615; --surface: #16211f; --text: #e8f0ee; --muted: #a9bcb8; --primary: #7fd6cc; --on-primary: #06201d;
+      --border: #6f8681; --line: #2c3b38; --primary-muted: #143c38; --error: #ffb4ab; --error-bg: #4a1d19;
+      --warn: #ffd08a; --warn-bg: #3a2a0f; --ok: #8be0c0; --bar: #7fd6cc; --bar-err: #ff8a80; --skeleton: #22302d;
+    }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.7 "Cairo", system-ui, sans-serif; }
-  #app { max-width: 880px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
-  h1 { font-size: 22px; margin: 0; } h2 { font-size: 19px; margin: 12px 0 0; } h3 { font-size: 16px; margin: 0; }
-  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: grid; gap: 8px; }
-  .host { display: grid; gap: 12px; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  #app { max-width: 960px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+  h1 { font-size: 22px; margin: 0; } h2 { font-size: 19px; margin: 0; } h3 { font-size: 16px; margin: 0; }
+  .top, .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 8px; min-width: 0; }
+  .host { display: grid; gap: 12px; min-width: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .stat .num { font-size: 24px; font-weight: 700; display: block; }
   .muted { color: var(--muted); margin: 0; font-size: 14px; }
   .badge { margin: 0; color: var(--primary); font-size: 13px; }
-  .btn, .chip { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+  .btn, .chip, select { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+  .btn.small { min-height: 36px; padding: 0 12px; font-size: 14px; }
   .btn.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-  .btn.danger { background: var(--error-bg); color: var(--error); border-color: var(--error-bg); }
-  .chip.on { background: var(--primary-muted); border-color: var(--primary); color: var(--primary); }
-  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.danger { background: var(--error-bg); color: var(--error); border-color: var(--error); }
+  .chip.on, .tab[aria-selected="true"] { background: var(--primary-muted); border-color: var(--primary); color: var(--primary); font-weight: 700; }
+  .btn:disabled, .chip:disabled { opacity: .5; cursor: not-allowed; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tab { white-space: nowrap; }
+  .toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+  .toggle .track { position: relative; width: 44px; height: 24px; border-radius: 12px; background: var(--border); transition: background .15s; flex: none; }
+  .toggle .thumb { position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); transition: inset-inline-start .15s; }
+  .toggle[aria-pressed="true"] .track { background: var(--primary); }
+  .toggle[aria-pressed="true"] .thumb { inset-inline-start: 23px; }
+  .toggle .state { font-size: 13px; color: var(--muted); }
   :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
   .note { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--primary-muted); }
   .note.err { background: var(--error-bg); color: var(--error); }
+  .note.warn { background: var(--warn-bg); color: var(--warn); }
   .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; } .kv .v { font-weight: 700; text-align: end; }
-  .login { max-width: 420px; margin: 8vh auto 0; }
+  .login { max-width: 420px; margin: 8vh auto 0; width: 100%; }
   input { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+  .row input { width: auto; flex: 1 1 160px; min-width: 0; }
   label { font-size: 14px; color: var(--muted); }
-  .scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+  pre.prompt { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0 0; max-height: 320px; overflow: auto; }
+  summary { cursor: pointer; color: var(--primary); }
+  a { color: var(--primary); }
+  .field { display: grid; gap: 4px; flex: 1 1 150px; min-width: 0; }
+  .scroll { overflow-x: auto; max-width: 100%; } table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: start; padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--primary-muted); }
+  tr.detail td { white-space: normal; background: var(--bg); }
+  .chart { width: 100%; height: auto; display: block; }
+  .chart .bar { fill: var(--bar); } .chart .err { fill: var(--bar-err); } .chart .axis { stroke: var(--line); }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-inline-end: 6px; vertical-align: middle; }
+  .skeleton { border-radius: 10px; background: var(--skeleton); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } .toggle .track, .toggle .thumb { transition: none; } }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #toasts { position: fixed; inset-inline: 16px; bottom: 16px; display: grid; gap: 8px; justify-items: center; pointer-events: none; z-index: 10; }
+  .toast { pointer-events: auto; max-width: 480px; width: 100%; padding: 12px 16px; border-radius: 12px; background: var(--text); color: var(--bg); box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+  .toast.err { background: var(--error); color: var(--surface); }
 </style>
 </head>
 <body>
 <div id="app"><noscript>تحتاج لوحة التحكم إلى تفعيل جافاسكربت.</noscript></div>
+<div id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
 <script src="/admin/config.js"></script>
 <script src="/admin/admin.js"></script>
 </body>
