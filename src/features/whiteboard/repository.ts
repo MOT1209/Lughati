@@ -29,6 +29,14 @@ export function createBoard(lessonId: string | null = null, title = ''): Board {
   return { v: 1, id: newBoardId(), title, lessonId, strokes: [], createdAt: now, updatedAt: now };
 }
 
+/** The board linked to a lesson: the existing one (most recently edited) or a new one titled after it. */
+export async function openLessonBoard(repo: BoardRepository, lessonId: string, title: string): Promise<string> {
+  const existing = (await repo.list()).find((b) => b.lessonId === lessonId);
+  if (existing) return existing.id;
+  const created = await repo.save(createBoard(lessonId, title.slice(0, LIMITS.titleLength)));
+  return created.id;
+}
+
 /**
  * Local-first board store, one blob per user (reads are defensive: corrupt data means "nothing
  * saved"). Saves are serialized so two quick edits cannot overwrite each other.

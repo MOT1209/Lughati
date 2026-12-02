@@ -10,6 +10,8 @@ import { MIN_MATCH_WORDS, VocabularyMatchGame } from '@/components/VocabularyMat
 import { PronounceButton } from '@/components/PronounceButton';
 import { ScreenHero } from '@/components/ScreenHero';
 import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, Screen, Text } from '@/components/ui';
+import { openLessonBoard } from '@/features/whiteboard/repository';
+import { useBoardRepository } from '@/features/whiteboard/useBoardRepository';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { useSpeechSupport } from '@/hooks/useSpeechSupport';
 import { useTheme } from '@/hooks/useTheme';
@@ -79,6 +81,7 @@ export default function LessonScreen() {
     ]);
   });
 
+  const { repo: boards } = useBoardRepository();
   const data = useAsyncData(async () => {
     const repos = getRepositories();
     const [lesson, words, sentences, exercises] = await Promise.all([
@@ -314,6 +317,16 @@ export default function LessonScreen() {
         {canListen && words.length >= OPTIONS_PER_EXERCISE ? (
           <Button title={t('listening.play')} variant="secondary" icon="headset-outline" onPress={() => setStep('listening')} />
         ) : null}
+
+        <Button
+          title={t('whiteboard.openForLesson')}
+          variant="secondary"
+          icon="brush-outline"
+          onPress={async () => {
+            const boardId = await openLessonBoard(boards, lesson.id, localize(lesson.title, locale));
+            router.push({ pathname: '/whiteboard/[id]', params: { id: boardId } });
+          }}
+        />
       </View>
     </Screen>
   );
