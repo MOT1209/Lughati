@@ -50,6 +50,7 @@ export default function AppLayout() {
       </Stack.Protected>
       <Stack.Protected guard={access.canSeeLearning}>
         <Stack.Screen name="ai/tutor" options={{ title: t('ai.features.tutor.title') }} />
+        <Stack.Screen name="ai/board" options={{ title: t('ai.board.title') }} />
       </Stack.Protected>
       <Stack.Protected guard={access.canSeeLearning}>
         <Stack.Screen name="ai/speaking" options={{ title: t('ai.features.speaking.title') }} />

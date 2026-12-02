@@ -52,7 +52,9 @@ export function parseEnvelope(body: unknown): { feature: Feature; envelope: Enve
 
   if (f === 'tutor') {
     const message = clean(p.message, LIMITS.message);
-    if (message) payload = { feature: 'tutor', message, conversationId };
+    // format 'board': a one-off whiteboard explanation (no conversation, so no conversationId).
+    if (p.format !== undefined && (p.format !== 'board' || conversationId)) return null;
+    if (message) payload = p.format === 'board' ? { feature: 'tutor', message, format: 'board' } : { feature: 'tutor', message, conversationId };
   } else if (f === 'speaking') {
     const message = clean(p.message, LIMITS.message);
     const scenario = clean(p.scenario, LIMITS.scenario);

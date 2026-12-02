@@ -4,7 +4,7 @@ import { callerFromUser, handleHealthCheck, handleRequest, withExtra, type Deps,
 import { chat, ProviderError } from './provider.ts';
 import { isUsable, MAX_ATTEMPTS, planAttempts } from './registry.ts';
 import { parseEnvelope } from './request.ts';
-import { parseJsonLoose, validateExercises, validatePlanner, validateSpeaking, validateTips, validateWriting } from './schemas.ts';
+import { parseJsonLoose, validateBoard, validateExercises, validatePlanner, validateSpeaking, validateTips, validateWriting } from './schemas.ts';
 import type { AdminModelPatch, AdminRoutePatch, AuditRow, Store, StoredExercise } from './store.ts';
 import type { AiSettings, Feature, FeatureSetting, ProviderRecord, RegistryModel, TaskRoute } from './types.ts';
 
@@ -947,5 +947,45 @@ describe('health check across providers', () => {
     expect(s.models.get('c')?.healthStatus).toBe('ok'); // left as it was
     const urls = (fetchFn.mock.calls as unknown as FetchCall[]).map(([url]) => url);
     expect(urls).toEqual(['https://api.groq.example/openai/v1/models', 'https://provider.test/v1/models']);
+  });
+});
+
+describe('tutor board lessons', () => {
+  const lesson = { title: 'Akkusativ', steps: [{ say: 'هذا هو المفعول به.', items: [{ t: 'text', x: 40, y: 40, text: 'den Hund', color: 'teal' }, { t: 'arrow', x1: 40, y1: 90, x2: 2000, y2: 90 }] }] };
+
+  it('parses format board only without a conversation and rejects other formats', () => {
+    expect(parseEnvelope({ feature: 'tutor', context: ctx, payload: { message: 'hi', format: 'board' } })?.envelope.payload).toEqual({ feature: 'tutor', message: 'hi', format: 'board' });
+    expect(parseEnvelope({ feature: 'tutor', context: ctx, payload: { message: 'hi', format: 'video' } })).toBeNull();
+    expect(parseEnvelope({ feature: 'tutor', context: ctx, payload: { message: 'hi', format: 'board', conversationId: USER } })).toBeNull();
+  });
+
+  it('clamps coordinates, drops broken items and needs something to draw', () => {
+    const v = validateBoard({ ...lesson, steps: [{ ...lesson.steps[0], items: [...lesson.steps[0]!.items, { t: 'circle' }, { t: 'text', x: 1, y: 1, text: '' }] }] });
+    expect(v?.steps[0]!.items).toEqual([
+      { t: 'text', x: 40, y: 40, text: 'den Hund', color: 'teal', size: 'm' },
+      { t: 'arrow', x1: 40, y1: 90, x2: 600, y2: 90, color: 'ink' },
+    ]);
+    expect(validateBoard({ title: 'x', steps: [{ say: 'only words', items: [] }] })).toBeNull();
+    expect(validateBoard({ title: 'x', steps: [{ items: lesson.steps[0]!.items }] })).toBeNull();
+    expect(validateBoard({ steps: [] })).toBeNull();
+  });
+
+  it('answers a board request with validated steps and never caches or stores it', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const { d, calls } = deps(store, () => ({ content: JSON.stringify(lesson) }));
+    const body = tutorBody('Was ist der Akkusativ?', { format: 'board' });
+    const res = await handleRequest({ body, caller }, d);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ board: { title: 'Akkusativ', steps: [{ say: 'هذا هو المفعول به.' }] }, source: 'ai', model: 'a' });
+    expect(s.messages).toHaveLength(0);
+    await handleRequest({ body, caller }, d);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('reports invalid output when the model returns no usable board', async () => {
+    const { store } = fakeStore([model('a')], { tutor: { fallbackModel: null } });
+    const { d } = deps(store, () => ({ content: 'just prose' }));
+    const res = await handleRequest({ body: tutorBody('hi', { format: 'board' }), caller }, d);
+    expect(res).toEqual({ status: 502, body: { error: 'invalid_output' } });
   });
 });

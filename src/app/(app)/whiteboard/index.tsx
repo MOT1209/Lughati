@@ -39,6 +39,7 @@ export default function WhiteboardList() {
   return (
     <Screen edges={['bottom']}>
       <Button title={t('whiteboard.newBoard')} icon="add" variant="gold" onPress={create} />
+      <Button title={t('ai.board.open')} icon="easel-outline" variant="secondary" onPress={() => router.push('/ai/board')} />
       {data.status === 'loading' ? <LoadingState /> : null}
       {data.status === 'error' ? <ErrorState message={t('whiteboard.loadError')} onRetry={data.reload} /> : null}
       {data.status === 'success' && data.data.length === 0 ? <EmptyState title={t('whiteboard.emptyTitle')} message={t('whiteboard.emptyMessage')} /> : null}

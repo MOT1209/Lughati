@@ -179,4 +179,60 @@ export function validatePlanner(raw: unknown): PlannerResult | null {
   return { summary, dailyTips, weeklyPlan };
 }
 
+// Portrait, like a phone screen (the app shows it about 350 points wide).
+export const BOARD = { width: 600, height: 800, steps: 6, items: 10, say: 300, text: 40, title: 80 } as const;
+export const BOARD_COLORS = ['ink', 'teal', 'red', 'blue', 'gold'] as const;
+export type BoardColor = (typeof BOARD_COLORS)[number];
+export type BoardItem =
+  | { t: 'text'; x: number; y: number; text: string; color: BoardColor; size: 's' | 'm' | 'l' }
+  | { t: 'line' | 'arrow'; x1: number; y1: number; x2: number; y2: number; color: BoardColor }
+  | { t: 'rect' | 'ellipse'; x: number; y: number; w: number; h: number; color: BoardColor };
+export interface BoardLesson {
+  title: string;
+  steps: { say: string; items: BoardItem[] }[];
+}
+
+const coord = (v: unknown, max: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(max, Math.max(0, v))) : null);
+const colorOf = (v: unknown): BoardColor => (BOARD_COLORS.includes(v as BoardColor) ? (v as BoardColor) : 'ink');
+
+function boardItem(v: unknown): BoardItem | null {
+  if (!isObj(v)) return null;
+  const color = colorOf(v.color);
+  if (v.t === 'text') {
+    const x = coord(v.x, BOARD.width);
+    const y = coord(v.y, BOARD.height);
+    const text = str(v.text, BOARD.text);
+    const size = v.size === 's' || v.size === 'l' ? v.size : 'm';
+    return x === null || y === null || !text ? null : { t: 'text', x, y, text, color, size };
+  }
+  if (v.t === 'line' || v.t === 'arrow') {
+    const [x1, y1, x2, y2] = [coord(v.x1, BOARD.width), coord(v.y1, BOARD.height), coord(v.x2, BOARD.width), coord(v.y2, BOARD.height)];
+    return x1 === null || y1 === null || x2 === null || y2 === null ? null : { t: v.t, x1, y1, x2, y2, color };
+  }
+  if (v.t === 'rect' || v.t === 'ellipse') {
+    const x = coord(v.x, BOARD.width);
+    const y = coord(v.y, BOARD.height);
+    if (x === null || y === null) return null;
+    const w = coord(v.w, BOARD.width - x);
+    const h = coord(v.h, BOARD.height - y);
+    return w === null || h === null || w < 4 || h < 4 ? null : { t: v.t, x, y, w, h, color };
+  }
+  return null;
+}
+
+/** A board lesson: coordinates are clamped to the board; unknown or broken items are dropped. */
+export function validateBoard(raw: unknown): BoardLesson | null {
+  if (!isObj(raw) || !Array.isArray(raw.steps) || raw.steps.length === 0) return null;
+  const title = str(raw.title, BOARD.title) ?? '';
+  const steps: BoardLesson['steps'] = [];
+  for (const step of raw.steps.slice(0, BOARD.steps)) {
+    if (!isObj(step)) return null;
+    const say = str(step.say, BOARD.say);
+    if (!say) return null;
+    const items = Array.isArray(step.items) ? step.items.slice(0, BOARD.items).map(boardItem).filter((i): i is BoardItem => i !== null) : [];
+    steps.push({ say, items });
+  }
+  return steps.some((s) => s.items.length > 0) ? { title, steps } : null;
+}
+
 export const isExerciseType = (v: unknown): v is ExerciseType => EXERCISE_TYPES.includes(v as ExerciseType);
