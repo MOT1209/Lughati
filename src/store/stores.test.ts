@@ -5,7 +5,7 @@ import { registerAuthService, MockAuthService } from '@/services/auth';
 
 import { useAuthStore } from './authStore';
 import { useLearningStore } from './learningStore';
-import { usePreferencesStore } from './preferencesStore';
+import { DEFAULT_REMINDER, usePreferencesStore } from './preferencesStore';
 import { registerRepositories } from '@/services/repositories';
 import { createMockRepositories } from '@/services/repositories/mock';
 import { createMemoryStorage } from '@/services/storage';
@@ -19,14 +19,32 @@ const waitForProfile = async () => {
 const credentials = { method: 'password' as const, email: 'sara@example.com', password: 'password1' };
 
 describe('preferences store', () => {
-  it('persists theme, language and onboarding but not the hydration flag', async () => {
+  it('persists theme, language, onboarding and the reminder but not the hydration flag', async () => {
     usePreferencesStore.getState().setThemePreference('dark');
     usePreferencesStore.getState().setLanguagePreference('en');
     usePreferencesStore.getState().completeOnboarding();
+    usePreferencesStore.getState().setReminder({ enabled: true, hour: 8, minute: 30 });
 
     const raw = await AsyncStorage.getItem(STORAGE_KEYS.preferences);
     const saved = JSON.parse(raw!).state;
-    expect(saved).toEqual({ themePreference: 'dark', languagePreference: 'en', onboardingSeen: true });
+    expect(saved).toEqual({
+      themePreference: 'dark',
+      languagePreference: 'en',
+      onboardingSeen: true,
+      reminder: { enabled: true, hour: 8, minute: 30 },
+    });
+  });
+
+  it('falls back to the reminder default when the saved one is malformed', async () => {
+    for (const reminder of [{ enabled: 'yes', hour: 8, minute: 0 }, { enabled: true, hour: 24, minute: 0 }, { enabled: true, hour: 8.5, minute: 0 }, null]) {
+      usePreferencesStore.setState({ reminder: DEFAULT_REMINDER, hasHydrated: false });
+      await AsyncStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify({ state: { reminder }, version: 0 }));
+      await usePreferencesStore.persist.rehydrate();
+      expect(usePreferencesStore.getState().reminder).toEqual(DEFAULT_REMINDER);
+    }
+    await AsyncStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify({ state: { reminder: { enabled: true, hour: 7, minute: 15 } }, version: 0 }));
+    await usePreferencesStore.persist.rehydrate();
+    expect(usePreferencesStore.getState().reminder).toEqual({ enabled: true, hour: 7, minute: 15 });
   });
 
   it('rehydrates saved preferences and flags hydration done', async () => {

@@ -5,12 +5,14 @@ import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { DailyGoalSetting } from '@/components/DailyGoalSetting';
+import { ReminderSetting } from '@/components/ReminderSetting';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { SettingsSection } from '@/components/SettingsSection';
 import { Button, Screen, Text } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { applyLanguagePreference } from '@/services/appLanguage';
 import { AuthError } from '@/services/auth';
+import { getReminderService } from '@/services/reminders';
 import { reloadApp } from '@/services/direction';
 import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
@@ -149,6 +151,13 @@ export default function Settings() {
       <SettingsSection icon="flag-outline" title={t('settings.dailyGoal')}>
         <DailyGoalSetting />
       </SettingsSection>
+
+      {/* Hidden where local notifications are unavailable (the web build). */}
+      {getReminderService().supported ? (
+        <SettingsSection icon="notifications-outline" title={t('settings.reminder')}>
+          <ReminderSetting />
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection icon="person-circle-outline" title={t('settings.account')}>
         <Text color="textSecondary">{isolateLtr(user?.email ?? '')}</Text>
