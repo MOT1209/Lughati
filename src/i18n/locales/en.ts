@@ -158,6 +158,7 @@ export const en: Translation = {
     lessonLabel: '{{title}}, {{status}}',
   },
   lesson: {
+    askTutor: 'Ask the tutor about this lesson',
     title: 'Lesson',
     notFound: 'We could not find this lesson.',
     vocabulary: 'Lesson words',
@@ -508,7 +509,15 @@ export const en: Translation = {
       pronunciation: { title: 'Pronunciation practice', desc: 'Compare what you said with the target sentence.' },
       planner: { title: 'Learning planner', desc: 'See what to study next and get a personal plan.' },
     },
-    tutor: { input: 'Your question', hint: 'For example: explain the accusative case in simple words.' },
+    tutor: {
+      input: 'Your question',
+      hint: 'For example: explain the accusative case in simple words.',
+      typing: 'The tutor is typing…',
+      notSent: 'not sent',
+      suggestTitle: 'Try asking:',
+      suggestTopic: 'Explain “{{topic}}” with simple examples.',
+      suggest: { rule: 'Explain an important rule at my level with examples.', words: 'Give me 5 useful words with short sentences.', quiz: 'Quiz me with three short questions.', mistakes: 'What mistakes do Arabic speakers often make?' },
+    },
     speaking: {
       scenario: 'Situation',
       scenarios: { intro: 'Introductions', shopping: 'Shopping', school: 'At school', travel: 'Travel', restaurant: 'At a restaurant' },

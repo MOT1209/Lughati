@@ -157,6 +157,7 @@ export const ar = {
     lessonLabel: '{{title}}، {{status}}',
   },
   lesson: {
+    askTutor: 'اسأل المعلّم عن هذا الدرس',
     title: 'الدرس',
     notFound: 'لم نجد هذا الدرس.',
     vocabulary: 'كلمات الدرس',
@@ -507,7 +508,15 @@ export const ar = {
       pronunciation: { title: 'تدريب النطق', desc: 'قارن ما قلته بالجملة المطلوبة.' },
       planner: { title: 'مخطط التعلّم', desc: 'اعرف ما تدرسه تاليًا واحصل على خطة شخصية.' },
     },
-    tutor: { input: 'سؤالك', hint: 'مثال: اشرح لي حالة المفعول به بكلمات بسيطة.' },
+    tutor: {
+      input: 'سؤالك',
+      hint: 'مثال: اشرح لي حالة المفعول به بكلمات بسيطة.',
+      typing: 'المعلّم يكتب…',
+      notSent: 'لم تُرسَل',
+      suggestTitle: 'جرّب أن تسأل:',
+      suggestTopic: 'اشرح لي «{{topic}}» بأمثلة بسيطة.',
+      suggest: { rule: 'اشرح لي قاعدة مهمة في مستواي مع أمثلة.', words: 'أعطني 5 كلمات مفيدة مع جمل قصيرة.', quiz: 'اختبرني بثلاثة أسئلة قصيرة.', mistakes: 'ما الأخطاء الشائعة عند المتعلمين العرب؟' },
+    },
     speaking: {
       scenario: 'الموقف',
       scenarios: { intro: 'التعارف', shopping: 'التسوّق', school: 'في المدرسة', travel: 'السفر', restaurant: 'في المطعم' },

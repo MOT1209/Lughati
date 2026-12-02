@@ -83,9 +83,25 @@ describe('Tutor', () => {
     await fireEvent.changeText(await screen.findByLabelText('Your question'), 'Hallo?');
     await fireEvent.press(screen.getByText('Send'));
     expect(await screen.findByText('You have reached the usage limit for now. Try again later.')).toBeTruthy();
+    expect(screen.getByLabelText(/not sent: Hallo\?/)).toBeTruthy(); // the question stays visible, marked as not sent
     fail = false;
     await fireEvent.press(screen.getByText('Try again'));
     expect(await screen.findByText(/recovered/)).toBeTruthy();
+  }, SLOW);
+
+  it('offers ready-made questions; a tap sends one', async () => {
+    const g = gateway(() => ({ text: 'here are five words', conversationId: 'c1', source: 'ai' }));
+    await renderRouter({ 'ai/tutor': AiTutor }, { initialUrl: '/ai/tutor' });
+    await fireEvent.press(await screen.findByText(/Give me 5 useful words/));
+    expect(await screen.findByText(/here are five words/)).toBeTruthy();
+    expect(g.call.mock.calls[0]![2]).toEqual({ message: 'Give me 5 useful words with short sentences.' });
+    expect(screen.queryByText('Try asking:')).toBeNull();
+  }, SLOW);
+
+  it('opened from a lesson, it suggests explaining that lesson', async () => {
+    gateway(() => ({ text: 'ok', conversationId: null, source: 'ai' }));
+    await renderRouter({ 'ai/tutor': AiTutor }, { initialUrl: '/ai/tutor?topic=Greetings' });
+    expect(await screen.findByText(/Explain “Greetings” with simple examples\./)).toBeTruthy();
   }, SLOW);
 
   it('without a backend it says the helper is unavailable instead of faking an answer', async () => {

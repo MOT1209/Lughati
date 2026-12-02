@@ -344,6 +344,13 @@ export default function LessonScreen() {
         ) : null}
 
         <Button
+          title={t('lesson.askTutor')}
+          variant="secondary"
+          icon="chatbubbles-outline"
+          onPress={() => router.push({ pathname: '/ai/tutor', params: { topic: localize(lesson.title, locale) } })}
+        />
+
+        <Button
           title={t('whiteboard.openForLesson')}
           variant="secondary"
           icon="brush-outline"
