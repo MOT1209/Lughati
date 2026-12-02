@@ -8,6 +8,7 @@ export const AI_LIMITS = { message: 800, text: 1200, topic: 80, transcript: 300 
 
 export type AIErrorCode =
   | 'unavailable' // no usable model, not configured, provider down
+  | 'disabled' // the administrator switched this feature off
   | 'rate_limited'
   | 'timeout'
   | 'network'

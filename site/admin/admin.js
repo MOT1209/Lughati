@@ -12,6 +12,8 @@
   var STATUS_NAMES = { reserved: 'قيد التنفيذ', ok: 'ناجح', error: 'خطأ', rate_limited: 'تجاوز الحد', invalid: 'رد غير صالح', unavailable: 'غير متاح', cache_hit: 'من الذاكرة' };
   var TABS = [
     ['overview', 'نظرة عامة'],
+    ['assistant', 'المساعد الذكي'],
+    ['providers', 'المزوّدون'],
     ['models', 'النماذج والتوجيه'],
     ['users', 'المستخدمون'],
     ['usage', 'سجل الاستخدام'],
@@ -21,7 +23,21 @@
   var ACTION_NAMES = {
     'models.upsert': 'تعديل نموذج', 'models.refresh': 'فحص التوفّر', 'routing.set': 'تعديل التوجيه',
     'users.setLimit': 'تعديل الحد اليومي', 'users.setBanned': 'إيقاف/تفعيل حساب', 'prompts.set': 'تعديل التعليمات',
+    'providers.upsert': 'إضافة/تعديل مزوّد', 'providers.setKey': 'تغيير مفتاح مزوّد', 'providers.delete': 'حذف مزوّد',
+    'features.set': 'تعديل ميزة', 'settings.set': 'تعديل الحدود العامة',
   };
+  var LEGACY_PROVIDER = 'opencode-zen';
+  // Starting points only: the owner checks each URL in the provider's own docs (the test button proves it).
+  var PROVIDER_PRESETS = [
+    ['openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1'],
+    ['groq', 'Groq', 'https://api.groq.com/openai/v1'],
+    ['mistral', 'Mistral', 'https://api.mistral.ai/v1'],
+    ['deepseek', 'DeepSeek', 'https://api.deepseek.com/v1'],
+    ['openai', 'OpenAI', 'https://api.openai.com/v1'],
+    ['together', 'Together', 'https://api.together.xyz/v1'],
+    ['gemini', 'Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'],
+    [LEGACY_PROVIDER, 'OpenCode Zen', ''],
+  ];
   var TAB_IDS = TABS.map(function (t) { return t[0]; });
   var LIMITS = [10, 40, 100];
   var KEY_STORE = 'lughati-admin-anon-key';
@@ -135,6 +151,12 @@
     if (code === 'cannot_ban_self') return 'لا يمكنك إيقاف حسابك أنت.';
     if (code === 'cannot_ban_admin') return 'لا يمكن إيقاف حساب مشرف من اللوحة.';
     if (code === 'same_primary_fallback') return 'لا يجوز أن يكون النموذج الاحتياطي هو النموذج الأساسي نفسه.';
+    if (code === 'unknown_provider') return 'هذا المزوّد غير موجود. أضفه أولاً من «المزوّدون».';
+    if (code === 'model_exists') return 'يوجد نموذج بهذا المعرّف. عدّله من بطاقته في القائمة.';
+    if (code === 'provider_in_use') return 'لا يمكن حذف مزوّد ما زالت نماذج تستخدمه. انقل نماذجه أو احذفها أولاً.';
+    if (code === 'provider_not_configured') return 'المزوّد معطّل أو بلا مفتاح.';
+    if (code === 'provider_unreachable') return 'تعذّر الوصول إلى المزوّد: تحقق من العنوان والمفتاح.';
+    if (code === 'ai_not_configured') return 'لا يوجد مزوّد مفعّل بمفتاح. أضف مزوّداً من «المزوّدون».';
     if (err && (err.status === 401 || err.status === 403)) return 'هذا الحساب ليس مشرفاً أو انتهت الجلسة.';
     if (err && err.status === 400) return 'رفض الخادم هذا التغيير.';
     if (err && err.status === 503) return 'مزوّد الذكاء الاصطناعي غير مُهيّأ على الخادم.';
@@ -303,8 +325,10 @@
   }
   function modelsTab(host) {
     skeleton(host, [48, 120, 120, 120]);
-    admin({ admin: 'models.list' }).then(
-      function (data) {
+    Promise.all([admin({ admin: 'models.list' }), admin({ admin: 'providers.list' })]).then(
+      function (res) {
+        var data = res[0];
+        state.providerIds = [LEGACY_PROVIDER].concat((res[1].providers || []).map(function (p) { return p.id; })).filter(function (v, i, a) { return a.indexOf(v) === i; });
         ready(host);
         var models = (data.models || []).slice().sort(function (a, b) { return (b.enabled - a.enabled) || a.id.localeCompare(b.id); });
         var stats = data.stats || {};
@@ -324,7 +348,7 @@
 
         // filter + search (client side: the list is small)
         var search = el('input', { type: 'search', placeholder: 'ابحث باسم النموذج', value: state.modelQuery, 'aria-label': 'ابحث باسم النموذج' });
-        var listHost = el('div', { class: 'host' });
+        var listHost = el('div', { class: 'cards' });
         var filters = el('div', { class: 'row', role: 'group', 'aria-label': 'تصفية النماذج' });
         [['all', 'الكل'], ['enabled', 'مفعّل'], ['disabled', 'معطّل']].forEach(function (f) {
           filters.appendChild(chip(f[1], state.modelFilter === f[0], function () { state.modelFilter = f[0]; render(); }));
@@ -344,13 +368,16 @@
         search.addEventListener('input', function () { state.modelQuery = search.value.trim(); drawModels(); });
         drawModels();
         host.appendChild(listHost);
+        host.appendChild(addModelCard());
 
         host.appendChild(heading('التوجيه'));
         host.appendChild(applyAllCard(usable));
+        var routes = el('div', { class: 'cards' });
         TASKS.forEach(function (task) {
           var route = routing.filter(function (r) { return r.task === task; })[0] || { task: task };
-          host.appendChild(routeCard(task, route, usable, problems.filter(function (p) { return p.task === task; })[0]));
+          routes.appendChild(routeCard(task, route, usable, problems.filter(function (p) { return p.task === task; })[0]));
         });
+        host.appendChild(routes);
       },
       function (err) { failed(host, err, function () { modelsTab(host); }); },
     );
@@ -370,8 +397,18 @@
     if (!m.enabled && !ready2) t.disabled = true;
     actions.appendChild(t);
     var failRate = st && st.requests ? fmtPct(st.failures / st.requests) : '—';
+    var providerSel = select((state.providerIds || [m.provider]).concat(state.providerIds && state.providerIds.indexOf(m.provider) < 0 ? [m.provider] : []).map(function (id) { return [id, id]; }), m.provider);
+    providerSel.setAttribute('aria-label', 'مزوّد ' + m.id);
+    providerSel.addEventListener('change', function () {
+      // The gateway withdraws the verification (and switches the model off): a free model at one
+      // provider is not necessarily free, or even the same model, at another.
+      if (!window.confirm('نقل «' + m.id + '» إلى المزوّد «' + providerSel.value + '»؟ تأكد أن اسم النموذج نفسه موجود لديه. سيُعطَّل النموذج ويلزم توثيقه من جديد قبل تفعيله.')) { providerSel.value = m.provider; return; }
+      act(function () { return admin({ admin: 'models.upsert', model: { id: m.id, provider: providerSel.value } }); }, 'نُقل النموذج. وثّقه من جديد ثم فعّله.');
+    });
+    actions.appendChild(providerSel);
     return card(
       el('h3', {}, ltr(m.id)),
+      el('p', { class: 'muted' }, 'المزوّد: ', ltr(m.provider || LEGACY_PROVIDER), ' · اسمه لدى المزوّد: ', ltr(m.modelId || m.id)),
       el('p', { class: 'muted', text: [TIER[m.pricingTier], m.verifiedAt ? 'موثَّق' : 'غير موثَّق', HEALTH[m.healthStatus] || m.healthStatus, m.enabled ? 'مفعَّل' : 'معطَّل'].join(' · ') }),
       kv([
         ['آخر فحص', fmtDate(m.healthCheckedAt)],
@@ -379,6 +416,34 @@
         ['نسبة الفشل (7 أيام)', st ? failRate + ' من ' + fmtNum(st.requests) : '—'],
       ].map(function (r) { return [r[0], String(r[1])]; })),
       actions,
+    );
+  }
+  /** New models start disabled with an unknown price: enabling them still needs the verify step. */
+  function addModelCard() {
+    var id = el('input', { type: 'text', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', placeholder: 'llama-3.3-70b' });
+    var provider = select((state.providerIds || [LEGACY_PROVIDER]).map(function (x) { return [x, x]; }), (state.providerIds || [])[1] || LEGACY_PROVIDER);
+    var remote = el('input', { type: 'text', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', placeholder: 'الاسم كما يكتبه المزوّد', list: 'provider-models' });
+    var options = el('datalist', { id: 'provider-models' });
+    var fill = function () {
+      clear(options);
+      ((state.providerModels || {})[provider.value] || []).forEach(function (m) { options.appendChild(el('option', { value: m })); });
+    };
+    provider.addEventListener('change', fill);
+    fill();
+    var tier = select([['unknown', TIER.unknown], ['free', TIER.free], ['paid', TIER.paid]], 'unknown');
+    return card(
+      el('h3', { text: 'إضافة نموذج' }),
+      el('p', { class: 'muted', text: 'يُضاف معطّلاً. اضغط «اختبار الاتصال» في صفحة المزوّد ليقترح أسماء نماذجه هنا، ثم وثّق النموذج وفعّله.' }),
+      el('div', { class: 'row' }, field('المعرّف داخل لغتي', id), field('المزوّد', provider)),
+      el('div', { class: 'row' }, field('اسمه لدى المزوّد', remote), field('التسعير', tier)),
+      options,
+      button('إضافة النموذج', function () {
+        var mid = id.value.trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(mid)) { toast('المعرّف: حروف إنجليزية صغيرة وأرقام و . _ - فقط.', 'err'); return; }
+        var r = remote.value.trim() || mid;
+        // create: the gateway refuses an id that already exists instead of overwriting that model.
+        act(function () { return admin({ admin: 'models.upsert', create: true, model: { id: mid, provider: provider.value, modelId: r, pricingTier: tier.value } }); }, 'أُضيف النموذج (معطّلاً).');
+      }, 'primary'),
     );
   }
   function modelOptions(usable) {
@@ -435,6 +500,218 @@
       act(function () { return admin({ admin: 'routing.set', route: { task: task, allowPaid: !route.allowPaid } }); });
     }));
     return c;
+  }
+
+
+  // ---------- assistant: features and global limits ----------
+  var SETTING_FIELDS = [
+    ['dailyRequestLimit', 'الطلبات اليومية لكل مستخدم', 1, 10000],
+    ['minuteLimit', 'الطلبات في الدقيقة لكل مستخدم', 1, 120],
+    ['maxOutputTokens', 'أقصى طول للرد (رموز)', 50, 4000],
+    ['requestTimeoutMs', 'مهلة طلب المزوّد (مللي ثانية)', 1000, 60000],
+  ];
+  function assistantTab(host) {
+    skeleton(host, [48, 140, 140, 140]);
+    Promise.all([admin({ admin: 'features.list' }), admin({ admin: 'settings.get' }), admin({ admin: 'models.list' })]).then(
+      function (res) {
+        var features = res[0].features || [];
+        var settings = res[1].settings || {};
+        var defaults = res[1].defaults || {};
+        var routing = res[2].routing || [];
+        ready(host);
+        host.appendChild(heading('المساعد الذكي', function () { render(); }));
+        host.appendChild(note('تحكّم هنا في الميزات التي يراها المتعلم. الميزة المتوقفة تُخبر المتعلم أنها متوقفة مؤقتاً، ولا تستهلك حصته ولا تستدعي أي نموذج.'));
+        var grid = el('div', { class: 'cards' });
+        TASKS.forEach(function (task) {
+          var f = features.filter(function (x) { return x.feature === task; })[0] || { feature: task, enabled: true, temperature: 0.3 };
+          var route = routing.filter(function (r) { return r.task === task; })[0] || {};
+          grid.appendChild(featureCard(f, route));
+        });
+        host.appendChild(grid);
+        host.appendChild(limitsCard(settings, defaults));
+      },
+      function (err) { failed(host, err, function () { assistantTab(host); }); },
+    );
+  }
+  function featureCard(f, route) {
+    var temp = el('input', { type: 'number', min: 0, max: 1.5, step: 0.05, value: String(f.temperature), inputmode: 'decimal' });
+    var models = [route.primaryModel, route.fallbackModel].filter(Boolean);
+    return card(
+      el('div', { class: 'head' }, el('h3', { text: featureName(f.feature) }), el('span', { class: 'badge', text: f.enabled ? 'يعمل' : 'متوقف' })),
+      toggle('متاح للمتعلمين', f.enabled, function () {
+        if (f.enabled && !window.confirm('إيقاف «' + featureName(f.feature) + '» لكل المتعلمين؟ يمكنك إعادة تشغيله في أي وقت.')) return;
+        act(function () { return admin({ admin: 'features.set', feature: { feature: f.feature, enabled: !f.enabled } }); }, f.enabled ? 'أُوقفت الميزة.' : 'شُغّلت الميزة.');
+      }),
+      el('p', { class: 'muted' }, 'النماذج: ', models.length ? ltr(models.join(' ← ')) : 'لا نموذج موجَّه بعد', ' · ', el('a', { href: '#models', text: 'تغيير' }), ' · ', el('a', { href: '#prompts', text: 'التعليمات' })),
+      el('div', { class: 'row' },
+        field('درجة الإبداع (0 دقيق جداً — 1.5 متنوع)', temp),
+        button('حفظ', function () {
+          var v = Number(temp.value);
+          if (!(v >= 0 && v <= 1.5)) { toast('القيمة بين 0 و1.5.', 'err'); return; }
+          act(function () { return admin({ admin: 'features.set', feature: { feature: f.feature, temperature: v } }); }, 'حُفظت درجة الإبداع.');
+        }, 'small')),
+    );
+  }
+  function limitsCard(settings, defaults) {
+    var inputs = {};
+    var c = card(el('h3', { text: 'الحدود العامة' }), el('p', { class: 'muted', text: 'اترك الحقل فارغاً لاستخدام القيمة الافتراضية للخادم (مكتوبة داخل الحقل).' }));
+    var row = el('div', { class: 'row' });
+    SETTING_FIELDS.forEach(function (sf) {
+      var i = el('input', { type: 'number', min: sf[2], max: sf[3], step: 1, inputmode: 'numeric', placeholder: defaults[sf[0]] !== undefined ? 'افتراضي: ' + defaults[sf[0]] : '' });
+      if (settings[sf[0]] !== null && settings[sf[0]] !== undefined) i.value = String(settings[sf[0]]);
+      inputs[sf[0]] = i;
+      row.appendChild(field(sf[1], i));
+    });
+    c.appendChild(row);
+    c.appendChild(button('حفظ الحدود', function () {
+      var patch = {};
+      for (var k = 0; k < SETTING_FIELDS.length; k++) {
+        var sf = SETTING_FIELDS[k];
+        var raw = inputs[sf[0]].value.trim();
+        if (raw === '') { patch[sf[0]] = null; continue; }
+        var v = Number(raw);
+        if (!(Number.isInteger(v) && v >= sf[2] && v <= sf[3])) { toast(sf[1] + ': بين ' + sf[2] + ' و' + sf[3] + '.', 'err'); return; }
+        patch[sf[0]] = v;
+      }
+      act(function () { return admin({ admin: 'settings.set', settings: patch }); }, 'حُفظت الحدود.');
+    }, 'primary'));
+    return c;
+  }
+
+  // ---------- providers ----------
+  function providersTab(host) {
+    skeleton(host, [48, 160, 120]);
+    admin({ admin: 'providers.list' }).then(
+      function (data) {
+        ready(host);
+        var providers = data.providers || [];
+        var legacy = data.legacy || {};
+        host.appendChild(heading('المزوّدون', function () { render(); }));
+        host.appendChild(note('يعمل كل نموذج على مزوّد. أي مزوّد متوافق مع واجهة OpenAI (‏chat/completions) يصلح. المفتاح يُحفظ مشفّراً في خزنة Supabase ولا يُعرض بعد حفظه أبداً؛ تظهر آخر 4 خانات فقط.'));
+        host.appendChild(note('تنبيه قانوني: كل مزوّد جديد تُرسل إليه رسائل المتعلمين. حدّث سياسة الخصوصية وData Safety (docs/store) بذكر اسمه قبل ربط نماذج به.', 'warn'));
+        if (legacy.models && !legacy.overridden) {
+          host.appendChild(note(fmtNum(legacy.models) + ' نموذجاً مسجّلاً على «' + LEGACY_PROVIDER + '» يعمل بأسرار الخادم القديمة (' + (legacy.configured ? 'مضبوطة' : 'غير مضبوطة') + '). لإدارته من هنا أضف مزوّداً بالمعرّف نفسه «' + LEGACY_PROVIDER + '».', legacy.configured ? '' : 'warn'));
+        }
+        var grid = el('div', { class: 'cards' });
+        if (!providers.length) grid.appendChild(card(el('p', { class: 'muted', text: 'لا مزوّدين بعد. أضف أول مزوّد من النموذج أدناه.' })));
+        providers.forEach(function (p) { grid.appendChild(providerCard(p)); });
+        host.appendChild(grid);
+        host.appendChild(addProviderCard(providers));
+      },
+      function (err) { failed(host, err, function () { providersTab(host); }); },
+    );
+  }
+  function providerCard(p) {
+    var result = el('div', { 'aria-live': 'polite' });
+    var keyBox = el('div');
+    var c = card(
+      el('div', { class: 'head' }, el('h3', {}, p.name, ' ', el('span', { class: 'muted' }, '(', ltr(p.id), ')')), el('span', { class: 'badge', text: !p.enabled ? 'معطّل' : p.hasKey ? 'جاهز' : 'بلا مفتاح' })),
+      kv([
+        ['العنوان', ltr(p.baseUrl)],
+        ['المفتاح', p.hasKey ? ltr('•••• ' + (p.keyHint || '')) : 'لا يوجد'],
+        ['النماذج المرتبطة', fmtNum(p.models || 0)],
+        ['المهلة', p.timeoutMs ? fmtNum(p.timeoutMs) + ' مللي ثانية' : 'افتراضية'],
+      ]),
+      p.notes ? el('p', { class: 'muted', text: p.notes }) : null,
+      toggle('استخدام هذا المزوّد', p.enabled, function () {
+        act(function () { return admin({ admin: 'providers.upsert', provider: { id: p.id, enabled: !p.enabled } }); }, p.enabled ? 'عُطّل المزوّد.' : 'فُعّل المزوّد.');
+      }),
+      el('div', { class: 'row' },
+        button('اختبار الاتصال', function () {
+          clear(result);
+          result.appendChild(el('p', { class: 'muted', text: 'جارٍ الاختبار…' }));
+          admin({ admin: 'providers.test', id: p.id }).then(
+            function (r) {
+              clear(result);
+              var list = el('details', {}, el('summary', { text: 'النماذج المتاحة لدى المزوّد (' + fmtNum(r.models.length) + ')' }), el('pre', { class: 'prompt', dir: 'ltr', text: r.models.join('\n') }));
+              result.appendChild(note('نجح الاتصال: المزوّد أعاد ' + fmtNum(r.models.length) + ' نموذجاً.'));
+              result.appendChild(list);
+              state.providerModels = state.providerModels || {};
+              state.providerModels[p.id] = r.models;
+            },
+            function (err) { clear(result); result.appendChild(note(explain(err), 'err')); },
+          );
+        }),
+        button(p.hasKey ? 'تغيير المفتاح' : 'إضافة مفتاح', function () {
+          clear(keyBox);
+          var input = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'الصق المفتاح هنا' });
+          keyBox.appendChild(el('div', { class: 'row' }, field('مفتاح ' + p.name + ' الجديد', input), button('حفظ المفتاح', function () {
+            var key = input.value.trim();
+            if (key.length < 8 || /\s/.test(key)) { toast('المفتاح قصير أو فيه مسافات.', 'err'); return; }
+            input.value = '';
+            act(function () { return admin({ admin: 'providers.setKey', id: p.id, key: key }); }, 'حُفظ المفتاح (لن يُعرض مرة أخرى).');
+          }, 'primary')));
+          input.focus();
+        }),
+        button('تعديل', function () { state.editProvider = p.id; render(); }),
+        (function () {
+          var d = button('حذف', function () {
+            if (!window.confirm('حذف المزوّد «' + p.name + '» ومفتاحه نهائياً؟')) return;
+            act(function () { return admin({ admin: 'providers.delete', id: p.id }); }, 'حُذف المزوّد.');
+          }, 'danger');
+          // The legacy row can always go: its models fall back to the function secrets.
+          if (p.models > 0 && p.id !== LEGACY_PROVIDER) { d.disabled = true; d.title = 'تستخدمه نماذج: انقلها أو احذفها أولاً'; }
+          return d;
+        })()),
+      keyBox,
+      result,
+    );
+    if (state.editProvider === p.id) c.appendChild(providerForm(p));
+    return c;
+  }
+  /** The add form (no provider) or the edit form (existing provider: id fixed, key changed separately). */
+  function providerForm(p) {
+    var editing = !!p;
+    var id = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', dir: 'ltr', placeholder: 'groq', value: editing ? p.id : '' });
+    if (editing) id.disabled = true;
+    var name = el('input', { type: 'text', value: editing ? p.name : '' });
+    var baseUrl = el('input', { type: 'url', dir: 'ltr', placeholder: 'https://…/v1', value: editing ? p.baseUrl : '' });
+    var modelsUrl = el('input', { type: 'url', dir: 'ltr', placeholder: 'اختياري', value: editing && p.modelsUrl ? p.modelsUrl : '' });
+    var timeout = el('input', { type: 'number', min: 1000, max: 60000, step: 500, placeholder: 'افتراضية', value: editing && p.timeoutMs ? String(p.timeoutMs) : '' });
+    var notes = el('input', { type: 'text', value: editing && p.notes ? p.notes : '' });
+    var key = editing ? null : el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'يمكن إضافته لاحقاً' });
+    var box = el('div', { class: 'host' });
+    if (!editing) {
+      var preset = select([['', 'قالب جاهز (اختياري)']].concat(PROVIDER_PRESETS.map(function (x) { return [x[0], x[1]]; })), '');
+      preset.addEventListener('change', function () {
+        var x = PROVIDER_PRESETS.filter(function (y) { return y[0] === preset.value; })[0];
+        if (!x) return;
+        id.value = x[0]; name.value = x[1]; baseUrl.value = x[2];
+      });
+      box.appendChild(field('قالب', preset));
+      box.appendChild(el('p', { class: 'muted', text: 'القوالب نقطة بداية: تحقّق من العنوان في وثائق المزوّد، ثم استخدم «اختبار الاتصال».' }));
+    }
+    box.appendChild(el('div', { class: 'row' }, field('المعرّف (حروف إنجليزية صغيرة وأرقام و-)', id), field('الاسم', name)));
+    box.appendChild(el('div', { class: 'row' }, field('عنوان الواجهة (https)', baseUrl), field('عنوان قائمة النماذج', modelsUrl)));
+    box.appendChild(el('div', { class: 'row' }, field('المهلة (مللي ثانية)', timeout), field('ملاحظات', notes)));
+    if (key) box.appendChild(field('مفتاح الواجهة (API key)', key));
+    var actions = el('div', { class: 'row' }, button(editing ? 'حفظ التعديل' : 'إضافة المزوّد', function () {
+      var pid = id.value.trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(pid)) { toast('المعرّف: حروف إنجليزية صغيرة وأرقام وشرطة، من 2 إلى 40.', 'err'); return; }
+      if (!name.value.trim()) { toast('اكتب اسم المزوّد.', 'err'); return; }
+      if (!/^https:\/\//.test(baseUrl.value.trim())) { toast('العنوان يجب أن يبدأ بـ https://', 'err'); return; }
+      var t = timeout.value.trim();
+      var provider = { id: pid, name: name.value.trim(), baseUrl: baseUrl.value.trim(), modelsUrl: modelsUrl.value.trim() || null, timeoutMs: t ? Number(t) : null, notes: notes.value.trim() || null };
+      var k = key ? key.value.trim() : '';
+      if (k && (k.length < 8 || /\s/.test(k))) { toast('المفتاح قصير أو فيه مسافات.', 'err'); return; }
+      // A key belongs to its address: the server deletes it when an address changes.
+      var trim = function (u) { return (u || '').replace(/\/+$/, ''); };
+      var moved = editing && p.hasKey && (trim(provider.baseUrl) !== trim(p.baseUrl) || (provider.modelsUrl || null) !== (p.modelsUrl || null));
+      if (moved && !window.confirm('تغيير العنوان يحذف المفتاح المحفوظ لهذا المزوّد، فلن يُرسَل إلى العنوان الجديد. ستحتاج إلى إدخال المفتاح من جديد. متابعة؟')) return;
+      if (key) key.value = '';
+      act(function () {
+        return admin({ admin: 'providers.upsert', provider: provider }).then(function () {
+          state.editProvider = null;
+          return k ? admin({ admin: 'providers.setKey', id: pid, key: k }) : null;
+        });
+      }, editing ? 'حُفظ المزوّد.' : 'أُضيف المزوّد.');
+    }, 'primary'));
+    if (editing) actions.appendChild(button('إلغاء', function () { state.editProvider = null; render(); }));
+    box.appendChild(actions);
+    return box;
+  }
+  function addProviderCard() {
+    return card(el('h3', { text: 'إضافة مزوّد' }), providerForm(null));
   }
 
   // ---------- users ----------
@@ -763,6 +1040,7 @@
     state.tab = id;
     state.userDetail = null;
     state.openRow = null;
+    state.editProvider = null;
     if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
     render();
     if (focus) { var t = document.getElementById('tab-' + id); if (t) t.focus(); }
@@ -816,7 +1094,7 @@
     root.appendChild(banner);
     root.appendChild(host);
     healthBanner(banner);
-    ({ overview: overviewTab, models: modelsTab, users: usersTab, usage: usageTab, prompts: promptsTab, audit: auditTab })[state.tab](host);
+    ({ overview: overviewTab, assistant: assistantTab, providers: providersTab, models: modelsTab, users: usersTab, usage: usageTab, prompts: promptsTab, audit: auditTab })[state.tab](host);
   }
 
   window.addEventListener('hashchange', function () {

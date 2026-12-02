@@ -1,8 +1,8 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import type { ExerciseItem } from './schemas.ts';
-import type { AdminModelPatch, AdminRoutePatch, AdminUser, AuditRow, ModelStats, PromptExtra, Store, StoredExercise, UsageFilter, UsageOverview, UsageRow } from './store.ts';
-import type { ExerciseType, Feature, LearnerContext, RegistryModel, TaskRoute } from './types.ts';
+import type { AdminFeaturePatch, AdminModelPatch, AdminProviderPatch, AdminRoutePatch, AdminUser, AuditRow, ModelStats, PromptExtra, Store, StoredExercise, UsageFilter, UsageOverview, UsageRow } from './store.ts';
+import type { AiSettings, ExerciseType, Feature, FeatureSetting, LearnerContext, ProviderRecord, RegistryModel, TaskRoute } from './types.ts';
 import { aggregateModelStats, aggregateUsage, type UsageStatRow } from './usageStats.ts';
 
 type Row = Record<string, unknown>;
@@ -29,6 +29,18 @@ const toRoute = (r: Row): TaskRoute => ({
   fallbackModel: (r.fallback_model as string | null) ?? null,
   allowPaid: r.allow_paid as boolean,
   maxOutputTokens: r.max_output_tokens as number,
+});
+const toProvider = (r: Row): ProviderRecord => ({
+  id: r.id as string,
+  name: r.name as string,
+  baseUrl: r.base_url as string,
+  modelsUrl: (r.models_url as string | null) ?? null,
+  hasKey: r.key_secret_id !== null && r.key_secret_id !== undefined,
+  keyHint: (r.key_hint as string | null) ?? null,
+  enabled: r.enabled as boolean,
+  timeoutMs: (r.timeout_ms as number | null) ?? null,
+  notes: (r.notes as string | null) ?? null,
+  updatedAt: r.updated_at as string,
 });
 const toExercise = (r: Row): StoredExercise => ({ id: r.id as string, ...(r.content as ExerciseItem) });
 
@@ -126,6 +138,7 @@ export function createSupabaseStore(db: SupabaseClient): Store {
     },
     async upsertModel(p: AdminModelPatch, verifiedAt) {
       const row: Row = { id: p.id };
+      if (p.provider !== undefined) row.provider = p.provider;
       if (p.modelId !== undefined) row.model_id = p.modelId;
       else if (!(await db.from('ai_model_registry').select('id').eq('id', p.id).maybeSingle()).data) row.model_id = p.id;
       if (p.displayName !== undefined) row.display_name = p.displayName;
@@ -269,6 +282,56 @@ export function createSupabaseStore(db: SupabaseClient): Store {
     async setPromptExtra(feature, text, adminId) {
       if (text === null) must(await db.from('ai_prompt_overrides').delete().eq('feature', feature));
       else must(await db.from('ai_prompt_overrides').upsert({ feature, extra_instructions: text, updated_by: adminId }, { onConflict: 'feature' }));
+    },
+    async listProviders() {
+      // The Vault secret id only tells whether a key exists; the key itself is never selected here.
+      const rows = must(await db.from('ai_providers').select('id, name, base_url, models_url, key_secret_id, key_hint, enabled, timeout_ms, notes, updated_at').order('id')) as Row[];
+      return rows.map(toProvider);
+    },
+    async getProviderKey(id, baseUrl, modelsUrl) {
+      const key = must(await db.rpc('ai_provider_key', { p_provider: id, p_base_url: baseUrl, p_models_url: modelsUrl })) as unknown;
+      return typeof key === 'string' && key.length > 0 ? key : null;
+    },
+    async upsertProvider(p: AdminProviderPatch) {
+      const row: Row = { id: p.id };
+      if (p.name !== undefined) row.name = p.name;
+      if (p.baseUrl !== undefined) row.base_url = p.baseUrl;
+      if (p.modelsUrl !== undefined) row.models_url = p.modelsUrl;
+      if (p.enabled !== undefined) row.enabled = p.enabled;
+      if (p.timeoutMs !== undefined) row.timeout_ms = p.timeoutMs;
+      if (p.notes !== undefined) row.notes = p.notes;
+      const exists = (await db.from('ai_providers').select('id').eq('id', p.id).maybeSingle()).data;
+      if (exists) must(await db.from('ai_providers').update(row).eq('id', p.id));
+      else must(await db.from('ai_providers').insert(row));
+    },
+    async setProviderKey(id, key) {
+      must(await db.rpc('ai_provider_set_key', { p_provider: id, p_key: key }));
+    },
+    async deleteProvider(id) {
+      must(await db.rpc('ai_provider_delete', { p_provider: id }));
+    },
+    async listFeatureSettings(): Promise<FeatureSetting[]> {
+      const rows = must(await db.from('ai_feature_settings').select('feature, enabled, temperature')) as Row[];
+      return rows.map((r) => ({ feature: r.feature as Feature, enabled: r.enabled as boolean, temperature: Number(r.temperature) }));
+    },
+    async setFeatureSetting(p: AdminFeaturePatch, adminId) {
+      const row: Row = { feature: p.feature, updated_by: adminId };
+      if (p.enabled !== undefined) row.enabled = p.enabled;
+      if (p.temperature !== undefined) row.temperature = p.temperature;
+      must(await db.from('ai_feature_settings').upsert(row, { onConflict: 'feature' }));
+    },
+    async getAiSettings(): Promise<AiSettings> {
+      const r = must(await db.from('ai_settings').select('*').eq('id', 1).maybeSingle()) as Row | null;
+      const n = (v: unknown) => (typeof v === 'number' ? v : null);
+      return { dailyRequestLimit: n(r?.daily_request_limit), minuteLimit: n(r?.minute_limit), maxOutputTokens: n(r?.max_output_tokens), requestTimeoutMs: n(r?.request_timeout_ms) };
+    },
+    async setAiSettings(p: Partial<AiSettings>, adminId) {
+      const row: Row = { id: 1, updated_by: adminId };
+      if (p.dailyRequestLimit !== undefined) row.daily_request_limit = p.dailyRequestLimit;
+      if (p.minuteLimit !== undefined) row.minute_limit = p.minuteLimit;
+      if (p.maxOutputTokens !== undefined) row.max_output_tokens = p.maxOutputTokens;
+      if (p.requestTimeoutMs !== undefined) row.request_timeout_ms = p.requestTimeoutMs;
+      must(await db.from('ai_settings').upsert(row, { onConflict: 'id' }));
     },
   };
 }

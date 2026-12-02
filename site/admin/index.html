@@ -24,12 +24,14 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.7 "Cairo", system-ui, sans-serif; }
-  #app { max-width: 960px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+  #app { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
   h1 { font-size: 22px; margin: 0; } h2 { font-size: 19px; margin: 0; } h3 { font-size: 16px; margin: 0; }
   .top, .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 8px; min-width: 0; }
   .host { display: grid; gap: 12px; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  /* Cards side by side on wide screens, one column on phones. */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; align-items: start; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
   .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
   .stat .num { font-size: 24px; font-weight: 700; display: block; }
