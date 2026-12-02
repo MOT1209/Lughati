@@ -1,0 +1,41 @@
+Copyright (c) 2026 Lughati. All rights reserved.
+
+This software and its source code, together with its lesson content, designs,
+icons, images, texts and other assets (the "Software"), are the proprietary
+property of Lughati and are protected by copyright law.
+
+No licence or other right is granted to any person to use, copy, modify,
+merge, publish, distribute, sublicense, sell or create derivative works of the
+Software, in whole or in part, without the prior written permission of
+Lughati.
+
+Viewing the source code in this repository does not grant any licence to it.
+
+The names "Lughati" and "لغتي", and the Lughati logo, may not be used without
+the prior written permission of Lughati.
+
+Third-party components used by the Software (for example the packages listed
+in package.json and the Cairo font) remain under their own licences.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+حقوق النشر (c) 2026 لغتي. جميع الحقوق محفوظة.
+
+هذا البرنامج وشيفرته المصدرية ومحتوى دروسه وتصاميمه وأيقوناته وصوره ونصوصه
+وسائر مكوّناته ملك خاص لـ«لغتي» ومحمية بقانون حقوق النشر.
+
+لا يُمنح أي شخص ترخيصاً أو حقاً في استخدام البرنامج أو نسخه أو تعديله أو دمجه
+أو نشره أو توزيعه أو بيعه أو إنشاء أعمال مشتقة منه، كلياً أو جزئياً، دون إذن
+كتابي مسبق من «لغتي». الاطلاع على الشيفرة في هذا المستودع لا يمنح أي ترخيص.
+
+لا يجوز استخدام اسم «لغتي» أو «Lughati» أو شعار التطبيق دون إذن كتابي مسبق.
+المكوّنات الخارجية (مثل الحزم المذكورة في package.json وخط Cairo) تبقى خاضعة
+لرخصها الخاصة. يُقدَّم البرنامج «كما هو» دون أي ضمان.
