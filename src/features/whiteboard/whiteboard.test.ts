@@ -3,7 +3,7 @@ import { createMemoryStorage } from '@/services/storage';
 import type { Stroke } from './model';
 import { LIMITS } from './model';
 import { boardReducer, initialBoardState, strokesHitBy } from './reducer';
-import { createBoard, createBoardRepository } from './repository';
+import { createBoard, createBoardRepository, openLessonBoard } from './repository';
 import { parseBoard, serializeBoard } from './serialize';
 import { compactPath, simplify } from './simplify';
 
@@ -123,5 +123,36 @@ describe('board repository', () => {
     const repo = createBoardRepository(createMemoryStorage(), 'u1');
     const big = { ...createBoard(), strokes: Array.from({ length: 400 }, (_, i) => pen(`p${i}`, Array.from({ length: 1000 }, (_, j) => [j * 1.1, i * 1.1] as [number, number]))) };
     await expect(repo.save(big)).rejects.toThrow('board_too_large');
+  });
+});
+
+describe('openLessonBoard', () => {
+  it('creates one board per lesson and reopens it afterwards', async () => {
+    const repo = createBoardRepository(createMemoryStorage(), 'u1');
+    const first = await openLessonBoard(repo, 'de-a1-3', 'الأرقام');
+    expect(await openLessonBoard(repo, 'de-a1-3', 'ignored')).toBe(first);
+    expect(await openLessonBoard(repo, 'de-a1-4', 'Other')).not.toBe(first);
+    const board = await repo.get(first);
+    expect(board).toMatchObject({ lessonId: 'de-a1-3', title: 'الأرقام' });
+  });
+});
+
+describe('text and tables', () => {
+  const text: Stroke = { id: 't', kind: 'text', color: '#111111', width: 5, points: [{ x: 100, y: 100 }], text: 'مرحبا Hallo' };
+  const table: Stroke = { id: 'tb', kind: 'table', color: '#111111', width: 2, points: [{ x: 0, y: 0 }, { x: 300, y: 200 }], rows: 2, cols: 3 };
+  it('keeps text and table fields through save/load and rejects empty text', () => {
+    const board = { ...createBoard(null, 'x'), strokes: [text, table] };
+    expect(parseBoard(serializeBoard(board))!.strokes).toEqual([text, table]);
+    const parsed = parseBoard({ v: 1, id: 'x', strokes: [{ ...text, text: '   ' }, { ...table, rows: 99, cols: 'x' }, { ...text, id: 't2', text: 'y'.repeat(500) }] })!;
+    expect(parsed.strokes.map((s2) => s2.id)).toEqual(['tb', 't2']);
+    expect(parsed.strokes[0]).toMatchObject({ rows: 3, cols: 3 });
+    expect(parsed.strokes[1]!.text).toHaveLength(LIMITS.textLength);
+  });
+  it('erases text anywhere on its words and tables on their grid lines only', () => {
+    expect(strokesHitBy([text], { x: 110, y: 110 }, 4)).toEqual(['t']);
+    expect(strokesHitBy([text], { x: 100, y: 400 }, 4)).toEqual([]);
+    expect(strokesHitBy([table], { x: 100, y: 100 }, 3)).toEqual(['tb']); // inner horizontal line at y = 100
+    expect(strokesHitBy([table], { x: 200, y: 150 }, 3)).toEqual(['tb']); // inner vertical line at x = 200
+    expect(strokesHitBy([table], { x: 50, y: 50 }, 3)).toEqual([]); // inside a cell
   });
 });

@@ -1,6 +1,6 @@
 import { INK_COLORS, LIMITS, type Board, type Point, type Stroke, type StrokeKind } from './model';
 
-const KINDS: StrokeKind[] = ['pen', 'line', 'rect', 'ellipse'];
+const KINDS: StrokeKind[] = ['pen', 'line', 'rect', 'ellipse', 'text', 'table'];
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= LIMITS.coordinate;
@@ -22,13 +22,24 @@ function parseStroke(raw: unknown): Stroke | null {
   if (typeof kind !== 'string' || !KINDS.includes(kind as StrokeKind)) return null;
   const points = parsePoints(raw.points);
   if (!points) return null;
-  return {
+  const stroke: Stroke = {
     id,
     kind: kind as StrokeKind,
     color: typeof color === 'string' && COLOR.test(color) ? color : INK_COLORS[0],
     width: finite(width) ? Math.min(LIMITS.widthMax, Math.max(LIMITS.widthMin, width)) : 3,
     points,
   };
+  if (kind === 'text') {
+    const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, LIMITS.textLength) : '';
+    if (!text) return null;
+    stroke.text = text;
+  }
+  if (kind === 'table') {
+    const size = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= LIMITS.tableCells ? v : 3);
+    stroke.rows = size(raw.rows);
+    stroke.cols = size(raw.cols);
+  }
+  return stroke;
 }
 
 export function serializeBoard(board: Board): string {

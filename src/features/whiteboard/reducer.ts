@@ -1,4 +1,4 @@
-import { LIMITS, type Point, type Stroke } from './model';
+import { LIMITS, textSize, type Point, type Stroke } from './model';
 import { distanceToSegment } from './simplify';
 
 export interface BoardState {
@@ -53,11 +53,40 @@ function rectEdges(a: Point, b: Point): [Point, Point][] {
   return [[a, tr], [tr, b], [b, bl], [bl, a]];
 }
 
+/** Approximate box of a text element (no font metrics available in a pure module). */
+export function textBox(stroke: Stroke): { x: number; y: number; width: number; height: number } {
+  const size = textSize(stroke.width);
+  const p = stroke.points[0]!;
+  return { x: p.x, y: p.y, width: Math.max(size, (stroke.text ?? '').length * size * 0.6), height: size * 1.3 };
+}
+
 /** Distance from `p` to the drawn outline of `stroke` (shapes are hit on their outline, not their fill). */
 export function distanceToStroke(stroke: Stroke, p: Point): number {
   const pts = stroke.points;
   if (pts.length === 0) return Infinity;
+  if (stroke.kind === 'text') {
+    const b = textBox(stroke);
+    const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.width));
+    const dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.height));
+    return Math.hypot(dx, dy); // anywhere on the words counts as a hit
+  }
   if (pts.length === 1) return Math.hypot(p.x - pts[0]!.x, p.y - pts[0]!.y);
+  if (stroke.kind === 'table') {
+    const a = pts[0]!;
+    const b = pts[pts.length - 1]!;
+    const lines = rectEdges(a, b);
+    const rows = stroke.rows ?? 3;
+    const cols = stroke.cols ?? 3;
+    for (let i = 1; i < rows; i += 1) {
+      const y = a.y + ((b.y - a.y) * i) / rows;
+      lines.push([{ x: a.x, y }, { x: b.x, y }]);
+    }
+    for (let i = 1; i < cols; i += 1) {
+      const x = a.x + ((b.x - a.x) * i) / cols;
+      lines.push([{ x, y: a.y }, { x, y: b.y }]);
+    }
+    return Math.min(...lines.map(([s, e]) => distanceToSegment(p, s, e)));
+  }
   if (stroke.kind === 'rect') return Math.min(...rectEdges(pts[0]!, pts[pts.length - 1]!).map(([a, b]) => distanceToSegment(p, a, b)));
   if (stroke.kind === 'ellipse') {
     const a = pts[0]!;

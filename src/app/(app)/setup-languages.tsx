@@ -1,6 +1,6 @@
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { BackHandler, View } from 'react-native';
+import { BackHandler, Platform, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { LanguageOption } from '@/components/LanguageOption';
@@ -74,6 +74,18 @@ export default function SetupLanguages() {
     });
     return () => subscription.remove();
   }, [isSourceStep, isEdit]);
+
+  // Web: BackHandler does nothing in a browser, and the browser's back button would leave the
+  // page from the target step. While that step is shown it owns one history entry: going back pops
+  // it and returns to the source step. The entry is never removed by hand (doing so after saving
+  // would undo the navigation); a stray one is just an ordinary step back to this screen.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || isSourceStep || typeof window === 'undefined') return;
+    window.history.pushState({ ...(window.history.state ?? {}), lughatiSetupStep: 'target' }, '');
+    const onPop = () => setStep('source');
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [isSourceStep]);
 
   const list = languages.status === 'success' ? (isSourceStep ? languages.data.sources : languages.data.targets.filter((l) => l.code !== source)) : [];
 
