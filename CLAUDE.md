@@ -4,6 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Lughati (لغتي) is a language-learning app for Arabic speakers: Expo SDK 58 + React Native 0.88 + TypeScript (`strict`), targeting Android first via **Expo Go** (no custom native code; iOS config exists but is untested and not released). Offline A1 and A2 lessons on the device, plus a Supabase backend (real auth, cloud sync, AI tutor through an Edge Function). Without backend configuration the app runs on the device only (see Backend). The app has a unified brand design (see Theme), a static website in `site/` that also hosts the web app at `/app` and Google Play release files in `docs/store/`. The README and TESTING.md are written in Arabic.
 
+## Communication
+
+Talk with the owner in **Arabic** (replies, questions, summaries). Code, commit messages, PR text and code comments stay in English as before.
+
 ## Commands
 
 ```bash
