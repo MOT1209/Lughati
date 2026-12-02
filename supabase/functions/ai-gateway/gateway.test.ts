@@ -6,7 +6,7 @@ import { isUsable, MAX_ATTEMPTS, planAttempts } from './registry.ts';
 import { parseEnvelope } from './request.ts';
 import { parseJsonLoose, validateExercises, validatePlanner, validateSpeaking, validateTips, validateWriting } from './schemas.ts';
 import type { AdminModelPatch, AdminRoutePatch, AuditRow, Store, StoredExercise } from './store.ts';
-import type { Feature, RegistryModel, TaskRoute } from './types.ts';
+import type { AiSettings, Feature, FeatureSetting, ProviderRecord, RegistryModel, TaskRoute } from './types.ts';
 
 const NOW = new Date('2026-11-04T10:00:00Z');
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -157,13 +157,19 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     audit: [] as AuditRow[],
     prompts: new Map<Feature, string>(),
     lastQuery: undefined as string | undefined,
+    providers: new Map<string, ProviderRecord>(),
+    keys: new Map<string, string>(),
+    features: new Map<Feature, FeatureSetting>(),
+    settings: { dailyRequestLimit: null, minuteLimit: null, maxOutputTokens: null, requestTimeoutMs: null } as AiSettings,
+    lastReserve: undefined as undefined | [number, number],
   };
   (['tutor', 'speaking', 'writing', 'quiz', 'pronunciation', 'planner'] as Feature[]).forEach((f) => s.routes.set(f, { task: f, primaryModel: 'a', fallbackModel: 'b', allowPaid: false, maxOutputTokens: 600, ...routes[f] }));
   const store: Store = {
     listModels: async () => [...s.models.values()],
     getRoute: async (f) => s.routes.get(f) ?? null,
     listRouting: async () => [...s.routes.values()],
-    reserve: async (user, feature) => {
+    reserve: async (user, feature, daily, minute) => {
+      s.lastReserve = [daily, minute];
       if (s.reserved >= s.limit) {
         s.logs.push({ id: s.logs.length + 1, user, feature, status: 'rate_limited' });
         return { outcome: 'daily', logId: null };
@@ -201,6 +207,15 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     getPromptExtra: async (f) => s.prompts.get(f) ?? null,
     listPromptExtras: async () => [...s.prompts.entries()].map(([feature, text]) => ({ feature, text, updatedAt: NOW.toISOString() })),
     setPromptExtra: async (f, text) => void (text === null ? s.prompts.delete(f) : s.prompts.set(f, text)),
+    listProviders: async () => [...s.providers.values()].map((p) => ({ ...p, hasKey: s.keys.has(p.id), keyHint: s.keys.get(p.id)?.slice(-4) ?? null })),
+    getProviderKey: async (id) => s.keys.get(id) ?? null,
+    upsertProvider: async (p) => void s.providers.set(p.id, { ...(s.providers.get(p.id) ?? { id: p.id, name: '', baseUrl: '', modelsUrl: null, hasKey: false, keyHint: null, enabled: true, timeoutMs: null, notes: null }), ...p } as ProviderRecord),
+    setProviderKey: async (id, key) => void s.keys.set(id, key),
+    deleteProvider: async (id) => void (s.providers.delete(id), s.keys.delete(id)),
+    listFeatureSettings: async () => [...s.features.values()],
+    setFeatureSetting: async (p) => void s.features.set(p.feature, { ...(s.features.get(p.feature) ?? { feature: p.feature, enabled: true, temperature: 0.3 }), ...p }),
+    getAiSettings: async () => ({ ...s.settings }),
+    setAiSettings: async (p) => void Object.assign(s.settings, p),
   };
   return { s, store };
 }
@@ -636,5 +651,193 @@ describe('callerFromUser', () => {
     const past = new Date(NOW.getTime() - 60_000).toISOString();
     expect(callerFromUser({ id: 'u3', banned_until: future }, NOW)).toBeNull();
     expect(callerFromUser({ id: 'u3', banned_until: past }, NOW)).toEqual({ id: 'u3', role: null });
+  });
+});
+
+// ---------------- providers, feature switches and panel settings ----------------
+const ADMIN = { id: OTHER, role: 'admin' };
+const groq = (over: Partial<ProviderRecord> = {}): ProviderRecord => ({ id: 'groq', name: 'Groq', baseUrl: 'https://api.groq.example/openai/v1', modelsUrl: null, hasKey: true, keyHint: null, enabled: true, timeoutMs: null, notes: null, ...over });
+type FetchCall = [string, { headers: Record<string, string>; body: string; method: string }];
+const callsOf = (fetchFn: jest.Mock) => (fetchFn.mock.calls as unknown as FetchCall[]).filter(([url]) => url.endsWith('/chat/completions'));
+
+describe('gateway: feature switches and panel limits', () => {
+  it('answers "turned off" for a disabled feature without reserving quota or calling a model', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    s.features.set('tutor', { feature: 'tutor', enabled: false, temperature: 0.3 });
+    const { d, fetchFn } = deps(store, () => ({ content: 'x' }));
+    const res = await handleRequest({ body: tutorBody(), caller }, d);
+    expect(res).toMatchObject({ status: 503, body: { error: 'feature_disabled' } });
+    expect(s.reserved).toBe(0);
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(s.logs.at(-1)).toMatchObject({ status: 'unavailable', code: 'feature_disabled' });
+  });
+  it('tells any signed-in user which features are on', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    s.features.set('quiz', { feature: 'quiz', enabled: false, temperature: 0.3 });
+    const res = await handleRequest({ body: { status: 'features' }, caller }, deps(store, () => ({})).d);
+    expect(res).toEqual({ status: 200, body: { features: { tutor: true, speaking: true, writing: true, quiz: false, pronunciation: true, planner: true } } });
+    expect((await handleRequest({ body: { status: 'features' }, caller: null }, deps(store, () => ({})).d)).status).toBe(401);
+  });
+  it('uses the panel limits and temperature over the environment defaults', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    Object.assign(s.settings, { dailyRequestLimit: 5, minuteLimit: 2, maxOutputTokens: 120 });
+    s.features.set('tutor', { feature: 'tutor', enabled: true, temperature: 0.9 });
+    const { d, fetchFn } = deps(store, () => ({ content: 'answer' }));
+    expect((await handleRequest({ body: tutorBody(), caller }, d)).status).toBe(200);
+    expect(s.lastReserve).toEqual([5, 2]);
+    const body = JSON.parse(callsOf(fetchFn)[0]![1].body) as { temperature: number; max_tokens: number };
+    expect(body).toMatchObject({ temperature: 0.9, max_tokens: 120 });
+  });
+});
+
+describe('gateway: models run on their own provider', () => {
+  it('calls a provider added in the panel with its own URL and key, and legacy models with the secrets', async () => {
+    const { s, store } = fakeStore([model('a', { provider: 'groq', modelId: 'llama-x' }), model('b')]);
+    s.providers.set('groq', groq());
+    s.keys.set('groq', 'gsk-secret-key-1234');
+    const { d, fetchFn } = deps(store, (id) => (id === 'llama-x' ? { status: 503 } : { content: 'from legacy' }));
+    const res = await handleRequest({ body: tutorBody(), caller }, d);
+    expect(res).toMatchObject({ status: 200, body: { text: 'from legacy' } });
+    const [first, second] = callsOf(fetchFn);
+    expect(first![0]).toBe('https://api.groq.example/openai/v1/chat/completions');
+    expect(first![1].headers.Authorization).toBe('Bearer gsk-secret-key-1234');
+    expect(second![0]).toBe('https://provider.test/v1/chat/completions');
+    expect(second![1].headers.Authorization).toBe('Bearer k');
+  });
+  it('skips a model whose provider is switched off or has no key', async () => {
+    const { s, store } = fakeStore([model('a', { provider: 'groq' }), model('b')]);
+    s.providers.set('groq', groq({ enabled: false }));
+    s.keys.set('groq', 'gsk-secret-key-1234');
+    const { d, calls } = deps(store, () => ({ content: 'fallback answer' }));
+    expect(await handleRequest({ body: tutorBody(), caller }, d)).toMatchObject({ status: 200, body: { text: 'fallback answer' } });
+    expect(calls).toEqual(['b-remote']);
+  });
+  it('works with providers from the panel only (no environment secrets)', async () => {
+    const { s, store } = fakeStore([model('a', { provider: 'groq' })], { tutor: { fallbackModel: null } });
+    s.providers.set('groq', groq());
+    s.keys.set('groq', 'gsk-secret-key-1234');
+    const { d } = deps(store, () => ({ content: 'ok' }), { env: { ...env, apiKey: null, baseUrl: null } });
+    expect((await handleRequest({ body: tutorBody(), caller }, d)).status).toBe(200);
+  });
+  it('reports "not configured" when no provider has a key and no secrets are set', async () => {
+    const { s, store } = fakeStore([model('a', { provider: 'groq' })]);
+    s.providers.set('groq', groq());
+    const { d } = deps(store, () => ({}), { env: { ...env, apiKey: null, baseUrl: null } });
+    expect(await handleRequest({ body: tutorBody(), caller }, d)).toMatchObject({ status: 503, body: { error: 'ai_not_configured' } });
+  });
+});
+
+describe('admin: providers', () => {
+  it('adds a provider, stores its key write-only and never returns or logs it', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const { d } = deps(store, () => ({}));
+    expect((await handleRequest({ body: { admin: 'providers.upsert', provider: { id: 'groq', name: 'Groq', baseUrl: 'https://api.groq.example/openai/v1/' } }, caller: ADMIN }, d)).status).toBe(200);
+    expect(s.providers.get('groq')?.baseUrl).toBe('https://api.groq.example/openai/v1');
+    const set = await handleRequest({ body: { admin: 'providers.setKey', id: 'groq', key: 'gsk-very-secret-9876' }, caller: ADMIN }, d);
+    expect(set).toEqual({ status: 200, body: { ok: true, keyHint: '9876' } });
+    expect(s.keys.get('groq')).toBe('gsk-very-secret-9876');
+    const list = await handleRequest({ body: { admin: 'providers.list' }, caller: ADMIN }, d);
+    expect(JSON.stringify(list.body)).not.toContain('gsk-very-secret');
+    expect(list.body).toMatchObject({ providers: [{ id: 'groq', hasKey: true, keyHint: '9876', models: 0 }], legacy: { id: 'opencode-zen', configured: true, models: 1 } });
+    expect(JSON.stringify(s.audit)).not.toContain('gsk-very-secret');
+    expect(s.audit.map((a) => a.action)).toEqual(['providers.upsert', 'providers.setKey']);
+  });
+  it.each([
+    ['plain http', 'http://api.example.com/v1'],
+    ['localhost', 'https://localhost/v1'],
+    ['an IP address', 'https://10.0.0.5/v1'],
+    ['an IPv6 address', 'https://[::1]/v1'],
+    ['an internal name', 'https://db.internal/v1'],
+    ['credentials in the URL', 'https://user:pass@api.example.com/v1'],
+    ['a query string', 'https://api.example.com/v1?x=1'],
+    ['a custom port', 'https://api.example.com:8443/v1'],
+  ])('rejects a provider URL with %s', async (_n, baseUrl) => {
+    const { s, store } = fakeStore([model('a')]);
+    const res = await handleRequest({ body: { admin: 'providers.upsert', provider: { id: 'x1', name: 'X', baseUrl } }, caller: ADMIN }, deps(store, () => ({})).d);
+    expect(res.status).toBe(400);
+    expect(s.providers.size).toBe(0);
+  });
+  it('rejects a key with spaces or too short, and keys for unknown providers', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    s.providers.set('groq', groq({ hasKey: false }));
+    const d = deps(store, () => ({})).d;
+    expect((await handleRequest({ body: { admin: 'providers.setKey', id: 'groq', key: 'short' }, caller: ADMIN }, d)).status).toBe(400);
+    expect((await handleRequest({ body: { admin: 'providers.setKey', id: 'groq', key: 'has a space in it' }, caller: ADMIN }, d)).status).toBe(400);
+    expect((await handleRequest({ body: { admin: 'providers.setKey', id: 'nope', key: 'long-enough-key' }, caller: ADMIN }, d)).status).toBe(404);
+    expect(s.keys.size).toBe(0);
+  });
+  it('refuses to delete a provider that models still use', async () => {
+    const { s, store } = fakeStore([model('a', { provider: 'groq' })]);
+    s.providers.set('groq', groq());
+    const d = deps(store, () => ({})).d;
+    expect(await handleRequest({ body: { admin: 'providers.delete', id: 'groq' }, caller: ADMIN }, d)).toMatchObject({ status: 400, body: { error: 'provider_in_use', models: ['a'] } });
+    s.models.clear();
+    expect((await handleRequest({ body: { admin: 'providers.delete', id: 'groq' }, caller: ADMIN }, d)).status).toBe(200);
+    expect(s.providers.has('groq')).toBe(false);
+  });
+  it('tests a provider by listing its models (no tokens spent)', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    s.providers.set('groq', groq());
+    s.keys.set('groq', 'gsk-secret-key-1234');
+    const { d, fetchFn } = deps(store, () => ({}));
+    expect(await handleRequest({ body: { admin: 'providers.test', id: 'groq' }, caller: ADMIN }, d)).toEqual({ status: 200, body: { ok: true, models: ['a-remote'] } });
+    expect((fetchFn.mock.calls as unknown as FetchCall[])[0]![0]).toBe('https://api.groq.example/openai/v1/models');
+    expect(callsOf(fetchFn)).toHaveLength(0);
+    s.keys.delete('groq');
+    expect(await handleRequest({ body: { admin: 'providers.test', id: 'groq' }, caller: ADMIN }, d)).toMatchObject({ status: 400, body: { error: 'provider_not_configured' } });
+  });
+  it('links a model to a provider only when the provider exists', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    expect(await handleRequest({ body: { admin: 'models.upsert', model: { id: 'llama', provider: 'groq', modelId: 'llama-3' } }, caller: ADMIN }, d)).toMatchObject({ status: 400, body: { error: 'unknown_provider' } });
+    s.providers.set('groq', groq());
+    expect((await handleRequest({ body: { admin: 'models.upsert', model: { id: 'llama', provider: 'groq', modelId: 'llama-3' } }, caller: ADMIN }, d)).status).toBe(200);
+  });
+  it('keeps every provider action admin-only', async () => {
+    const { store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    for (const body of [{ admin: 'providers.list' }, { admin: 'providers.setKey', id: 'groq', key: 'long-enough-key' }, { admin: 'features.set', feature: { feature: 'tutor', enabled: false } }, { admin: 'settings.set', settings: { minuteLimit: 3 } }]) {
+      expect((await handleRequest({ body, caller }, d)).status).toBe(403);
+    }
+  });
+});
+
+describe('admin: assistant features and limits', () => {
+  it('switches a feature and its temperature, with an audit entry', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    expect((await handleRequest({ body: { admin: 'features.set', feature: { feature: 'tutor', enabled: false, temperature: 0.456 } }, caller: ADMIN }, d)).status).toBe(200);
+    expect(s.features.get('tutor')).toEqual({ feature: 'tutor', enabled: false, temperature: 0.46 });
+    const list = await handleRequest({ body: { admin: 'features.list' }, caller: ADMIN }, d);
+    expect((list.body as { features: FeatureSetting[] }).features).toHaveLength(6);
+    expect(s.audit.at(-1)).toMatchObject({ action: 'features.set', target: 'tutor', after: { enabled: false, temperature: 0.46 } });
+    for (const feature of [{ feature: 'tutor', temperature: 2 }, { feature: 'nope', enabled: true }, { feature: 'tutor' }]) {
+      expect((await handleRequest({ body: { admin: 'features.set', feature }, caller: ADMIN }, d)).status).toBe(400);
+    }
+  });
+  it('sets global limits within their ranges and returns the environment defaults', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    expect((await handleRequest({ body: { admin: 'settings.set', settings: { dailyRequestLimit: 25, minuteLimit: null } }, caller: ADMIN }, d)).status).toBe(200);
+    expect(s.settings).toMatchObject({ dailyRequestLimit: 25, minuteLimit: null });
+    expect((await handleRequest({ body: { admin: 'settings.set', settings: { maxOutputTokens: 10 } }, caller: ADMIN }, d)).status).toBe(400);
+    expect((await handleRequest({ body: { admin: 'settings.set', settings: {} }, caller: ADMIN }, d)).status).toBe(400);
+    expect(await handleRequest({ body: { admin: 'settings.get' }, caller: ADMIN }, d)).toMatchObject({ status: 200, body: { settings: { dailyRequestLimit: 25 }, defaults: { dailyRequestLimit: 40, minuteLimit: 6, maxOutputTokens: 700, requestTimeoutMs: 100 } } });
+  });
+});
+
+describe('health check across providers', () => {
+  it('checks each provider with its own key and reports the ones without a key', async () => {
+    const { s, store } = fakeStore([model('a', { provider: 'groq', modelId: 'a-remote' }), model('b'), model('c', { provider: 'mistral' })]);
+    s.providers.set('groq', groq());
+    s.providers.set('mistral', groq({ id: 'mistral', baseUrl: 'https://api.mistral.example/v1' }));
+    s.keys.set('groq', 'gsk-secret-key-1234');
+    const { d, fetchFn } = deps(store, () => ({}));
+    const res = await handleRequest({ body: { admin: 'models.refresh' }, caller: ADMIN }, d);
+    expect(res).toMatchObject({ status: 200, body: { down: ['b'], notConfigured: ['mistral'], unreachable: [] } });
+    expect(s.models.get('a')?.healthStatus).toBe('ok');
+    expect(s.models.get('c')?.healthStatus).toBe('ok'); // left as it was
+    const urls = (fetchFn.mock.calls as unknown as FetchCall[]).map(([url]) => url);
+    expect(urls).toEqual(['https://api.groq.example/openai/v1/models', 'https://provider.test/v1/models']);
   });
 });

@@ -1,5 +1,5 @@
 import type { ExerciseItem } from './schemas.ts';
-import type { ExerciseType, Feature, LearnerContext, RegistryModel, TaskRoute } from './types.ts';
+import type { AiSettings, ExerciseType, Feature, FeatureSetting, LearnerContext, ProviderRecord, RegistryModel, TaskRoute } from './types.ts';
 
 export interface StoredExercise extends ExerciseItem {
   id: string;
@@ -7,6 +7,8 @@ export interface StoredExercise extends ExerciseItem {
 
 export interface AdminModelPatch {
   id: string;
+  /** Provider id (an ai_providers row, or LEGACY_PROVIDER). */
+  provider?: string;
   modelId?: string;
   displayName?: string;
   pricingTier?: 'free' | 'paid' | 'unknown';
@@ -17,6 +19,22 @@ export interface AdminModelPatch {
   inputPricePerMtok?: number | null;
   outputPricePerMtok?: number | null;
   notes?: string | null;
+}
+
+export interface AdminProviderPatch {
+  id: string;
+  name?: string;
+  baseUrl?: string;
+  modelsUrl?: string | null;
+  enabled?: boolean;
+  timeoutMs?: number | null;
+  notes?: string | null;
+}
+
+export interface AdminFeaturePatch {
+  feature: Feature;
+  enabled?: boolean;
+  temperature?: number;
 }
 
 export interface AdminRoutePatch {
@@ -150,4 +168,15 @@ export interface Store {
   getPromptExtra(feature: Feature): Promise<string | null>;
   listPromptExtras(): Promise<PromptExtra[]>;
   setPromptExtra(feature: Feature, text: string | null, adminId: string): Promise<void>;
+  /** Providers without their keys; hasKey/keyHint tell whether one is stored. */
+  listProviders(): Promise<ProviderRecord[]>;
+  /** The decrypted key (Vault), for provider calls only. Never returned by an admin action. */
+  getProviderKey(id: string): Promise<string | null>;
+  upsertProvider(patch: AdminProviderPatch): Promise<void>;
+  setProviderKey(id: string, key: string): Promise<void>;
+  deleteProvider(id: string): Promise<void>;
+  listFeatureSettings(): Promise<FeatureSetting[]>;
+  setFeatureSetting(patch: AdminFeaturePatch, adminId: string): Promise<void>;
+  getAiSettings(): Promise<AiSettings>;
+  setAiSettings(patch: Partial<AiSettings>, adminId: string): Promise<void>;
 }

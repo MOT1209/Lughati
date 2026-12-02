@@ -1,5 +1,9 @@
 // Supabase Edge Function: ai-gateway. verify_jwt = true (the platform rejects unsigned callers; the
 // handler additionally resolves the user from the token and never from the request body).
+// Providers, their API keys (Supabase Vault), feature switches and limits are managed in the admin
+// panel (migration 20261203000001). The secrets below are optional fallbacks: OPENCODE_ZEN_API_KEY and
+// OPENCODE_ZEN_BASE_URL serve models of the legacy provider id 'opencode-zen' until that provider is
+// added in the panel; AI_DAILY_REQUEST_LIMIT etc. are the defaults the panel settings override.
 // Secrets (supabase secrets set …): OPENCODE_ZEN_API_KEY, OPENCODE_ZEN_BASE_URL (take both from
 // the provider's official docs), optional OPENCODE_ZEN_MODELS_URL (full model-list URL when it does not
 // sit under the base URL), optional AI_ALLOWED_ORIGINS (web app origins, e.g. https://app.example.com), optional AI_DAILY_REQUEST_LIMIT, AI_MINUTE_LIMIT,

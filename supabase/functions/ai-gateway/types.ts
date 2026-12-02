@@ -64,3 +64,35 @@ export interface TaskRoute {
   allowPaid: boolean;
   maxOutputTokens: number;
 }
+
+/** Models registered before providers existed: they keep using the function's environment secrets. */
+export const LEGACY_PROVIDER = 'opencode-zen';
+
+/** A provider as the admin panel sees it. The API key itself is never part of it (only a hint). */
+export interface ProviderRecord {
+  id: string;
+  name: string;
+  baseUrl: string;
+  modelsUrl: string | null;
+  hasKey: boolean;
+  keyHint: string | null;
+  enabled: boolean;
+  timeoutMs: number | null;
+  notes: string | null;
+  updatedAt?: string;
+}
+
+/** Per-feature switch: a feature that is off never reserves quota or calls a model. */
+export interface FeatureSetting {
+  feature: Feature;
+  enabled: boolean;
+  temperature: number;
+}
+
+/** Global limits set in the panel; null keeps the function's environment default. */
+export interface AiSettings {
+  dailyRequestLimit: number | null;
+  minuteLimit: number | null;
+  maxOutputTokens: number | null;
+  requestTimeoutMs: number | null;
+}

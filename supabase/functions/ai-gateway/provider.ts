@@ -9,6 +9,8 @@ export class ProviderError extends Error {
 
 export interface ProviderConfig {
   baseUrl: string;
+  /** Full model-list URL when it is not `${baseUrl}/models`. */
+  modelsUrl?: string | null;
   apiKey: string;
   timeoutMs: number;
 }

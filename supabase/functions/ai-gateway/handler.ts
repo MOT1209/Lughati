@@ -7,11 +7,12 @@ import { tutorPrompt } from './prompts/tutor.prompt.ts';
 import { writingPrompt } from './prompts/writing-coach.prompt.ts';
 import type { BuiltPrompt } from './prompts/common.ts';
 import { chat, isTransient, ProviderError, type ChatMessage, type ProviderConfig } from './provider.ts';
+import { anyProviderConfigured, effectiveLimits, isSafeProviderUrl, PROVIDER_ID, providerConfigFor } from './providers.ts';
 import { MAX_ATTEMPTS, nextHealth, planAttempts } from './registry.ts';
 import { parseEnvelope } from './request.ts';
 import { exerciseHash, parseJsonLoose, validatePlanner, validateSpeaking, validateTips, validateWriting, validateExercises } from './schemas.ts';
-import type { AdminModelPatch, AdminRoutePatch, Store } from './store.ts';
-import { FEATURES, LIMITS, type Feature, type LearnerContext, type RegistryModel } from './types.ts';
+import type { AdminFeaturePatch, AdminModelPatch, AdminProviderPatch, AdminRoutePatch, Store } from './store.ts';
+import { FEATURES, LEGACY_PROVIDER, LIMITS, type AiSettings, type Feature, type LearnerContext, type RegistryModel } from './types.ts';
 
 export interface GatewayEnv {
   baseUrl: string | null;
@@ -66,6 +67,11 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   const { caller } = input;
   if (!caller) return fail(401, 'unauthorized');
   if (isObj(input.body) && typeof input.body.admin === 'string') return handleAdmin(input.body, caller, deps);
+  // Which assistant features are on, so the app can show "turned off" instead of failing later.
+  if (isObj(input.body) && input.body.status === 'features') {
+    const settings = await deps.store.listFeatureSettings();
+    return reply(200, { features: Object.fromEntries(FEATURES.map((f) => [f, settings.find((x) => x.feature === f)?.enabled ?? true])) });
+  }
 
   const parsed = parseEnvelope(input.body);
   if (!parsed) {
@@ -75,11 +81,19 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   const { context, payload } = envelope;
   const { store, env, now } = deps;
 
-  if (!env.apiKey || !env.baseUrl) {
+  // A feature the administrator switched off answers at once: no quota, no model call.
+  const featureSetting = (await store.listFeatureSettings()).find((f) => f.feature === feature);
+  if (featureSetting && !featureSetting.enabled) {
+    await store.logEvent(caller.id, feature, 'unavailable', 'feature_disabled');
+    return fail(503, 'feature_disabled');
+  }
+  const providers = await store.listProviders();
+  if (!anyProviderConfigured(providers, env)) {
     // Logged so the admin panel shows why requests fail instead of a silent zero.
     await store.logEvent(caller.id, feature, 'unavailable', 'not_configured');
     return fail(503, 'ai_not_configured');
   }
+  const limits = effectiveLimits(env, await store.getAiSettings());
 
   // --- Reuse before spending: cached explanations and stored exercises cost no model request. ---
   if (payload.feature === 'quiz') {
@@ -122,7 +136,7 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   }
 
   // --- Atomic server-side limits. ---
-  const reservation = await store.reserve(caller.id, feature, env.dailyLimit, env.minuteLimit);
+  const reservation = await store.reserve(caller.id, feature, limits.dailyLimit, limits.minuteLimit);
   if (reservation.outcome !== 'ok' || reservation.logId === null) return fail(429, 'rate_limited', { scope: reservation.outcome });
   const logId = reservation.logId;
 
@@ -136,12 +150,21 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
     await finish('unavailable', null, 0, 0, 'no_route');
     return fail(503, 'ai_unavailable');
   }
-  const cfg: ProviderConfig = { baseUrl: env.baseUrl, apiKey: env.apiKey, timeoutMs: env.timeoutMs };
-  const maxTokens = Math.min(route.maxOutputTokens, env.maxOutputCap);
+  // Each routed model runs on its own provider; a model whose provider is off or has no key is skipped.
+  const configs = new Map<string, ProviderConfig>();
+  for (const id of [route.primaryModel, route.fallbackModel]) {
+    const m = models.find((x) => x.id === id);
+    if (!m || configs.has(m.provider)) continue;
+    const cfg = await providerConfigFor(m.provider, providers, store, env, limits.timeoutMs);
+    if (cfg) configs.set(m.provider, cfg);
+  }
+  const reachable = models.filter((m) => configs.has(m.provider));
+  const maxTokens = Math.min(route.maxOutputTokens, limits.maxOutputCap);
+  const temperature = featureSetting?.temperature ?? DEFAULT_TEMPERATURE;
 
   const extra = await store.getPromptExtra(feature);
   const run = <T>(prompt: BuiltPrompt, structured: boolean, validate: (text: string) => T | null): Promise<Generated<T>> =>
-    generate(deps, cfg, route, models, structured, maxTokens, [{ role: 'system', content: withExtra(prompt.system, extra) }, ...history, { role: 'user', content: prompt.user }], validate);
+    generate(deps, configs, route, reachable, structured, maxTokens, temperature, [{ role: 'system', content: withExtra(prompt.system, extra) }, ...history, { role: 'user', content: prompt.user }], validate);
 
   const unavailable = async (g: Extract<Generated<unknown>, { ok: false }>): Promise<Reply> => {
     await finish(g.error === 'invalid_output' ? 'invalid' : 'unavailable', g.model ?? null, 0, 0, g.error, g.detail);
@@ -232,16 +255,17 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  */
 async function generate<T>(
   deps: Deps,
-  cfg: ProviderConfig,
+  configs: Map<string, ProviderConfig>,
   route: NonNullable<Awaited<ReturnType<Store['getRoute']>>>,
   models: RegistryModel[],
   structured: boolean,
   maxTokens: number,
+  temperature: number,
   messages: ChatMessage[],
   validate: (text: string) => T | null,
 ): Promise<Generated<T>> {
   const plan = planAttempts(route, models, deps.now(), structured);
-  if (plan.length === 0) return { ok: false, error: 'no_model', detail: 'no enabled, verified model is routed to this feature' };
+  if (plan.length === 0) return { ok: false, error: 'no_model', detail: 'no enabled, verified model with a working provider is routed to this feature' };
   let attempts = 0;
   let lastModel: RegistryModel | undefined;
   let detail = '';
@@ -253,7 +277,7 @@ async function generate<T>(
       attempts += 1;
       lastModel = model;
       try {
-        const res = await chat(deps.fetch, cfg, model.modelId, messages, maxTokens);
+        const res = await chat(deps.fetch, configs.get(model.provider)!, model.modelId, messages, maxTokens, temperature);
         const value = validate(res.text);
         if (value === null) {
           detail = `${model.id}: output failed validation`;
@@ -284,22 +308,44 @@ async function generate<T>(
 // ---------------- Administration (JWT app_metadata.role === 'admin' only) ----------------
 
 /**
- * Marks every registry model 'ok' when the provider lists it and 'down' when it does not. Availability
- * only: it never makes a model free or verified, and it spends no tokens (one GET of the model list).
+ * Marks every registry model 'ok' when its provider lists it and 'down' when it does not. Availability
+ * only: it never makes a model free or verified, and it spends no tokens (one GET of each provider's
+ * model list). Models whose provider is off or has no key are left as they are and reported.
  * Used by the admin "check now" button and by the hourly scheduled call (see handleHealthCheck).
  */
 export async function checkModelHealth(deps: Deps): Promise<Reply> {
-  if (!deps.env.apiKey || !deps.env.baseUrl) return fail(503, 'ai_not_configured');
-  const listed = await listProviderModels(deps);
-  if (!listed) return fail(502, 'provider_unreachable');
+  const { store, env } = deps;
+  const providers = await store.listProviders();
+  if (!anyProviderConfigured(providers, env)) return fail(503, 'ai_not_configured');
+  const limits = effectiveLimits(env, await store.getAiSettings());
   const now = deps.now().toISOString();
+  const models = await store.listModels();
+  const listedAll = new Set<string>();
   const down: string[] = [];
-  for (const m of await deps.store.listModels()) {
-    const present = listed.has(m.modelId);
-    if (!present) down.push(m.id);
-    await deps.store.updateModelHealth(m.id, { healthStatus: present ? 'ok' : 'down', consecutiveFailures: present ? 0 : m.consecutiveFailures + 1, healthCheckedAt: now });
+  const unreachable: string[] = [];
+  const notConfigured: string[] = [];
+  let checked = 0;
+  for (const providerId of [...new Set(models.map((m) => m.provider))]) {
+    const cfg = await providerConfigFor(providerId, providers, store, env, limits.timeoutMs);
+    if (!cfg) {
+      notConfigured.push(providerId);
+      continue;
+    }
+    const listed = await listProviderModels(deps, cfg);
+    if (!listed) {
+      unreachable.push(providerId);
+      continue;
+    }
+    checked += 1;
+    listed.forEach((id) => listedAll.add(id));
+    for (const m of models.filter((x) => x.provider === providerId)) {
+      const present = listed.has(m.modelId);
+      if (!present) down.push(m.id);
+      await store.updateModelHealth(m.id, { healthStatus: present ? 'ok' : 'down', consecutiveFailures: present ? 0 : m.consecutiveFailures + 1, healthCheckedAt: now });
+    }
   }
-  return reply(200, { listed: [...listed].slice(0, 200), down });
+  if (checked === 0 && unreachable.length > 0) return fail(502, 'provider_unreachable', { unreachable });
+  return reply(200, { listed: [...listedAll].slice(0, 200), down, unreachable, notConfigured });
 }
 
 /**
@@ -328,6 +374,9 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
     case 'models.upsert': {
       const patch = parseModelPatch(body.model);
       if (!patch) return fail(400, 'invalid_request');
+      if (patch.provider !== undefined && patch.provider !== LEGACY_PROVIDER && !(await store.listProviders()).some((p) => p.id === patch.provider)) {
+        return fail(400, 'unknown_provider');
+      }
       // Enabling requires a known price tier and an explicit verification.
       const enabling = patch.enabled === true;
       const existing = (await store.listModels()).find((m) => m.id === patch.id);
@@ -409,12 +458,159 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
       await audit('prompts.set', feature, { text: before }, { text });
       return reply(200, { ok: true });
     }
+    case 'providers.list': {
+      const providers = await store.listProviders();
+      const models = await store.listModels();
+      return reply(200, {
+        providers: providers.map((p) => ({ ...p, models: models.filter((m) => m.provider === p.id).length })),
+        // Models created before providers existed run on the function secrets until this id is added.
+        legacy: { id: LEGACY_PROVIDER, configured: !!(deps.env.apiKey && deps.env.baseUrl), models: models.filter((m) => m.provider === LEGACY_PROVIDER).length, overridden: providers.some((p) => p.id === LEGACY_PROVIDER) },
+      });
+    }
+    case 'providers.upsert': {
+      const patch = parseProviderPatch(body.provider);
+      if (!patch) return fail(400, 'invalid_request');
+      const existing = (await store.listProviders()).find((p) => p.id === patch.id);
+      if (!existing && (patch.name === undefined || patch.baseUrl === undefined)) return fail(400, 'invalid_request');
+      await store.upsertProvider(patch);
+      await audit('providers.upsert', patch.id, existing ? { name: existing.name, baseUrl: existing.baseUrl, modelsUrl: existing.modelsUrl, enabled: existing.enabled, timeoutMs: existing.timeoutMs } : null, patch);
+      return reply(200, { ok: true });
+    }
+    case 'providers.setKey': {
+      const id = typeof body.id === 'string' && PROVIDER_ID.test(body.id) ? body.id : null;
+      const key = typeof body.key === 'string' ? body.key.trim() : '';
+      if (!id || key.length < 8 || key.length > 500 || /\s/.test(key)) return fail(400, 'invalid_request');
+      const existing = (await store.listProviders()).find((p) => p.id === id);
+      if (!existing) return fail(404, 'unknown_provider');
+      await store.setProviderKey(id, key);
+      // Only the last 4 characters are ever recorded or shown.
+      await audit('providers.setKey', id, { keyHint: existing.keyHint }, { keyHint: key.slice(-4) });
+      return reply(200, { ok: true, keyHint: key.slice(-4) });
+    }
+    case 'providers.delete': {
+      const id = typeof body.id === 'string' && PROVIDER_ID.test(body.id) ? body.id : null;
+      if (!id) return fail(400, 'invalid_request');
+      const existing = (await store.listProviders()).find((p) => p.id === id);
+      if (!existing) return fail(404, 'unknown_provider');
+      const using = (await store.listModels()).filter((m) => m.provider === id).map((m) => m.id);
+      if (using.length > 0) return fail(400, 'provider_in_use', { models: using });
+      await store.deleteProvider(id);
+      await audit('providers.delete', id, { name: existing.name, baseUrl: existing.baseUrl }, null);
+      return reply(200, { ok: true });
+    }
+    case 'providers.test': {
+      const id = typeof body.id === 'string' && PROVIDER_ID.test(body.id) ? body.id : null;
+      if (!id) return fail(400, 'invalid_request');
+      const limits = effectiveLimits(deps.env, await store.getAiSettings());
+      const cfg = await providerConfigFor(id, await store.listProviders(), store, deps.env, limits.timeoutMs);
+      if (!cfg) return fail(400, 'provider_not_configured');
+      // Lists the provider's models (no tokens spent): proves the URL and the key, and helps add models.
+      const listed = await listProviderModels(deps, cfg);
+      if (!listed) return fail(502, 'provider_unreachable');
+      return reply(200, { ok: true, models: [...listed].sort().slice(0, 300) });
+    }
+    case 'features.list':
+      return reply(200, { features: await featureSettingsFor(store) });
+    case 'features.set': {
+      const patch = parseFeaturePatch(body.feature);
+      if (!patch) return fail(400, 'invalid_request');
+      const before = (await featureSettingsFor(store)).find((f) => f.feature === patch.feature);
+      await store.setFeatureSetting(patch, caller.id);
+      const { feature: _f, ...changes } = patch;
+      await audit('features.set', patch.feature, before ? { enabled: before.enabled, temperature: before.temperature } : null, changes);
+      return reply(200, { ok: true });
+    }
+    case 'settings.get':
+      return reply(200, {
+        settings: await store.getAiSettings(),
+        defaults: { dailyRequestLimit: deps.env.dailyLimit, minuteLimit: deps.env.minuteLimit, maxOutputTokens: deps.env.maxOutputCap, requestTimeoutMs: deps.env.timeoutMs },
+      });
+    case 'settings.set': {
+      const patch = parseSettingsPatch(body.settings);
+      if (!patch) return fail(400, 'invalid_request');
+      const before = await store.getAiSettings();
+      await store.setAiSettings(patch, caller.id);
+      await audit('settings.set', null, before, patch);
+      return reply(200, { ok: true });
+    }
     default:
       return fail(400, 'invalid_request');
   }
 }
 
+/** Every feature, with defaults for any row that is missing. */
+async function featureSettingsFor(store: Store) {
+  const rows = await store.listFeatureSettings();
+  return FEATURES.map((feature) => rows.find((r) => r.feature === feature) ?? { feature, enabled: true, temperature: DEFAULT_TEMPERATURE });
+}
+
+function parseProviderPatch(raw: unknown): AdminProviderPatch | null {
+  if (!isObj(raw) || typeof raw.id !== 'string' || !PROVIDER_ID.test(raw.id)) return null;
+  const p: AdminProviderPatch = { id: raw.id };
+  if (raw.name !== undefined) {
+    if (typeof raw.name !== 'string' || raw.name.trim().length < 1 || raw.name.trim().length > 80) return null;
+    p.name = raw.name.trim();
+  }
+  if (raw.baseUrl !== undefined) {
+    if (!isSafeProviderUrl(raw.baseUrl)) return null;
+    p.baseUrl = raw.baseUrl.replace(/\/+$/, '');
+  }
+  if (raw.modelsUrl !== undefined) {
+    if (raw.modelsUrl !== null && raw.modelsUrl !== '' && !isSafeProviderUrl(raw.modelsUrl)) return null;
+    p.modelsUrl = raw.modelsUrl ? (raw.modelsUrl as string) : null;
+  }
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== 'boolean') return null;
+    p.enabled = raw.enabled;
+  }
+  if (raw.timeoutMs !== undefined) {
+    const v = raw.timeoutMs;
+    if (v !== null && !(typeof v === 'number' && Number.isInteger(v) && v >= 1000 && v <= 60_000)) return null;
+    p.timeoutMs = v as number | null;
+  }
+  if (raw.notes !== undefined) {
+    if (raw.notes !== null && typeof raw.notes !== 'string') return null;
+    p.notes = raw.notes ? (raw.notes as string).slice(0, 500) : null;
+  }
+  return p;
+}
+
+function parseFeaturePatch(raw: unknown): AdminFeaturePatch | null {
+  if (!isObj(raw) || !FEATURES.includes(raw.feature as Feature)) return null;
+  const p: AdminFeaturePatch = { feature: raw.feature as Feature };
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== 'boolean') return null;
+    p.enabled = raw.enabled;
+  }
+  if (raw.temperature !== undefined) {
+    const v = raw.temperature;
+    if (!(typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1.5)) return null;
+    p.temperature = Math.round(v * 100) / 100;
+  }
+  return p.enabled === undefined && p.temperature === undefined ? null : p;
+}
+
+const SETTING_RANGES: Record<keyof AiSettings, [number, number]> = {
+  dailyRequestLimit: [1, 10_000],
+  minuteLimit: [1, 120],
+  maxOutputTokens: [50, 4000],
+  requestTimeoutMs: [1000, 60_000],
+};
+function parseSettingsPatch(raw: unknown): Partial<AiSettings> | null {
+  if (!isObj(raw)) return null;
+  const p: Partial<AiSettings> = {};
+  for (const [key, [min, max]] of Object.entries(SETTING_RANGES) as [keyof AiSettings, [number, number]][]) {
+    if (raw[key] === undefined) continue;
+    const v = raw[key];
+    // null brings the environment default back.
+    if (v !== null && !(typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max)) return null;
+    p[key] = v as number | null;
+  }
+  return Object.keys(p).length > 0 ? p : null;
+}
+
 const PROMPT_EXTRA_MAX = 2000;
+const DEFAULT_TEMPERATURE = 0.3;
 
 /** The built-in system prompt of each feature, rendered with a sample learner, for reference in the panel. */
 function defaultSystemPrompts(): Record<Feature, string> {
@@ -464,12 +660,13 @@ function parseUsageFilter(raw: unknown): import('./store.ts').UsageFilter | null
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function listProviderModels(deps: Deps): Promise<Set<string> | null> {
+/** One GET of a provider's model list (no tokens spent). Null when the provider cannot be reached. */
+async function listProviderModels(deps: Deps, cfg: ProviderConfig): Promise<Set<string> | null> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.env.timeoutMs);
+  const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
   try {
-    const url = deps.env.modelsUrl || `${deps.env.baseUrl!.replace(/\/+$/, '')}/models`;
-    const res = await deps.fetch(url, { method: 'GET', headers: { Authorization: `Bearer ${deps.env.apiKey}` }, body: '', signal: controller.signal });
+    const url = cfg.modelsUrl || `${cfg.baseUrl.replace(/\/+$/, '')}/models`;
+    const res = await deps.fetch(url, { method: 'GET', headers: { Authorization: `Bearer ${cfg.apiKey}` }, body: '', signal: controller.signal });
     if (!res.ok) return null;
     const data = (await res.json()) as { data?: { id?: unknown }[] };
     return new Set((data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string'));
@@ -484,6 +681,10 @@ const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function parseModelPatch(raw: unknown): AdminModelPatch | null {
   if (!isObj(raw) || typeof raw.id !== 'string' || !ID.test(raw.id)) return null;
   const p: AdminModelPatch = { id: raw.id };
+  if (raw.provider !== undefined) {
+    if (typeof raw.provider !== 'string' || !PROVIDER_ID.test(raw.provider)) return null;
+    p.provider = raw.provider;
+  }
   if (raw.modelId !== undefined) {
     if (typeof raw.modelId !== 'string' || raw.modelId.length < 1 || raw.modelId.length > 120) return null;
     p.modelId = raw.modelId;
