@@ -20,8 +20,8 @@ import { loadAchievementStats } from '@/services/achievements';
 import { getRepositories } from '@/services/repositories';
 import { useAuthStore } from '@/store/authStore';
 import { useLearningStore } from '@/store/learningStore';
-import type { LessonResult } from '@/types';
-import { newlyUnlocked, type AchievementStatus } from '@/utils/achievements';
+import type { LanguageCode, LearningPlan, LessonResult } from '@/types';
+import { newlyUnlocked, type AchievementStats, type AchievementStatus } from '@/utils/achievements';
 import { withTimeout } from '@/utils/async';
 import { localize } from '@/utils/localize';
 import { isolateTerm, meaningOf } from '@/utils/meaning';
@@ -33,6 +33,16 @@ type Step = 'intro' | 'quiz' | 'practice' | 'listening' | 'summary';
 
 /** How long the summary waits for achievement data before showing without it. */
 const CELEBRATION_TIMEOUT_MS = 2000;
+
+type CelebrationSnapshot = [AchievementStats, LearningPlan];
+
+/** Achievement figures and today's plan, or null if they cannot be read within the time limit. */
+function celebrationSnapshot(userId: string, language: LanguageCode): Promise<CelebrationSnapshot | null> {
+  return withTimeout(
+    Promise.all([loadAchievementStats(userId), getRepositories().plans.get(userId, language)]),
+    CELEBRATION_TIMEOUT_MS,
+  );
+}
 
 /** What this run changed beyond the score: shown on the summary, never required for saving. */
 interface Celebration {
@@ -56,10 +66,6 @@ export default function LessonScreen() {
   const quizStartedAt = useRef(0); // study time is what the run really took, not the lesson's estimate
   const [leaving, setLeaving] = useState(false);
   const [celebration, setCelebration] = useState<Celebration | null>(null);
-
-  useEffect(() => {
-    if (step === 'quiz') quizStartedAt.current = Date.now();
-  }, [step, quizRun]);
 
   // A confirmed exit normally unmounts the screen. If it is still here shortly after (the removal
   // did not happen), turn the guard back on so a later exit asks again instead of dropping answers.
@@ -98,6 +104,19 @@ export default function LessonScreen() {
   }, [id]);
   // Listening practice needs a voice for the lesson's language (hidden when the device has none).
   const canListen = useSpeechSupport(data.status === 'success' ? (data.data.lesson?.targetLanguage ?? null) : null);
+  const lessonLanguage = data.status === 'success' ? (data.data.lesson?.targetLanguage ?? null) : null;
+
+  // When a run starts: its clock, and the "before" picture for the summary's celebration. Taking
+  // that picture now (not when the run ends) means nothing is read between the last answer and
+  // the save, so an interruption there cannot cost the result.
+  const celebrationBefore = useRef<Promise<CelebrationSnapshot | null> | null>(null);
+  const currentRun = useRef(0);
+  useEffect(() => {
+    if (step !== 'quiz') return;
+    quizStartedAt.current = Date.now();
+    currentRun.current = quizRun;
+    celebrationBefore.current = lessonLanguage ? celebrationSnapshot(userId, lessonLanguage) : null;
+  }, [step, quizRun, userId, lessonLanguage]);
 
   if (data.status === 'loading') {
     return (
@@ -129,32 +148,31 @@ export default function LessonScreen() {
     setSaveFailed(false);
     setResult(final);
     setCelebration(null);
-    // Study time is the quiz itself: taken before any wait below, so it never counts storage work.
+    // Study time is the quiz itself, measured before anything else happens.
     const minutes = studyMinutesOf(Date.now() - quizStartedAt.current);
-    const repos = getRepositories();
-    // The state before the run, to tell what it unlocked. Best effort: a failed or stalled read
-    // gives up after CELEBRATION_TIMEOUT_MS and never blocks saving.
-    const snapshot = () =>
-      withTimeout(Promise.all([loadAchievementStats(userId), repos.plans.get(userId, lesson.targetLanguage)]), CELEBRATION_TIMEOUT_MS);
-    const before = await snapshot();
+    const run = currentRun.current;
+    const before = celebrationBefore.current;
     try {
-      await repos.progress.completeLesson(userId, lesson.id, final, { minutes });
+      // The result is saved first, with nothing awaited before it.
+      await getRepositories().progress.completeLesson(userId, lesson.id, final, { minutes });
       notifyProgressChanged();
-      const after = before ? await snapshot() : null;
-      if (before && after) {
-        const [statsBefore, planBefore] = before;
-        const [statsAfter, planAfter] = after;
-        setCelebration({
-          goalReached: planBefore.minutesToday < planBefore.dailyGoalMinutes && planAfter.minutesToday >= planAfter.dailyGoalMinutes,
-          unlocked: newlyUnlocked(statsBefore, statsAfter),
-        });
-      }
       setStep('summary');
     } catch {
       setSaveFailed(true);
+      return;
     } finally {
       saving.current = false;
     }
+    // Then, best effort and after the summary is already shown: what this run unlocked.
+    const [statsBefore, planBefore] = (await before) ?? [];
+    if (!statsBefore || !planBefore) return;
+    const after = await celebrationSnapshot(userId, lesson.targetLanguage);
+    if (!after || currentRun.current !== run) return; // a newer run started meanwhile
+    const [statsAfter, planAfter] = after;
+    setCelebration({
+      goalReached: planBefore.minutesToday < planBefore.dailyGoalMinutes && planAfter.minutesToday >= planAfter.dailyGoalMinutes,
+      unlocked: newlyUnlocked(statsBefore, statsAfter),
+    });
   };
 
   // Practice records an attempt (not a completion): the lesson's progression stays untouched.

@@ -158,7 +158,8 @@ describe('Lesson screen', () => {
         await fireEvent.press(screen.getByRole('button', { name: index === exercises.length - 1 ? 'Finish' : 'Next' }));
       });
     }
-    expect(await screen.findByText('Well done! Lesson complete', {}, { timeout: 5000 })).toBeTruthy();
+    // Shown at once: nothing is awaited between the last answer and the save, or before the summary.
+    expect(await screen.findByText('Well done! Lesson complete')).toBeTruthy();
     expect((await getRepositories().progress.get('', 'de'))?.completedLessonIds).toContain('de-a1-3');
   }, SLOW_TEST_TIMEOUT);
 

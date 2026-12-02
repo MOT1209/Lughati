@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { setUiLocale } from '@/i18n';
 import { getRepositories, registerRepositories } from '@/services/repositories';
@@ -141,6 +141,25 @@ describe('DailyGoalSetting', () => {
     await act(() => calls[0]!.resolve());
     expect(screen.getByRole('radio', { name: '5 min' })).toBeChecked();
     expect((await repos.plans.get('u1', 'de')).dailyGoalMinutes).toBe(30);
+  });
+
+  it("falls back to the goal an earlier picker stored when this picker's save fails", async () => {
+    const { repos, calls } = heldSaves();
+    await render(<DailyGoalSetting />);
+    await act(async () => {
+      await fireEvent.press(await screen.findByRole('radio', { name: '20 min' }));
+    });
+    // Away and back while 20 is still being saved: the new picker loads the old goal.
+    await act(() => useLearningStore.setState({ profile: { source: 'ar', target: 'fr' } }));
+    await act(() => useLearningStore.setState({ profile: { source: 'ar', target: 'de' } }));
+    await act(async () => {
+      await fireEvent.press(await screen.findByRole('radio', { name: '30 min' }));
+    });
+    await act(() => calls[0]!.resolve()); // the old picker's 20 is stored
+    await act(async () => calls[1]!.reject()); // the new picker's 30 fails
+    expect(await screen.findByText('We could not save your daily goal.')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('radio', { name: '20 min' })).toBeChecked());
+    expect((await repos.plans.get('u1', 'de')).dailyGoalMinutes).toBe(20);
   });
 
   it('keeps saves for the same language in order across a switch away and back', async () => {

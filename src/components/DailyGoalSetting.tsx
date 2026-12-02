@@ -50,8 +50,8 @@ function GoalPicker({ userId, target }: { userId: string; target: LanguageCode }
   const notifyProgressChanged = useLearningStore((s) => s.notifyProgressChanged);
   const [chosen, setChosen] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
-  // Saves run one after another (enqueueSave); the last confirmed goal is what a failure falls
-  // back to, and only the latest choice may change what is shown.
+  // Saves run one after another (enqueueSave); a failure shows the stored goal again, and only
+  // the latest choice may change what is shown.
   const confirmed = useRef<number | null>(null);
   const latest = useRef(0);
 
@@ -79,10 +79,17 @@ function GoalPicker({ userId, target }: { userId: string; target: LanguageCode }
         notifyProgressChanged();
         if (request === latest.current) setChosen(saved.dailyGoalMinutes);
       } catch {
-        if (request === latest.current) {
-          setChosen(confirmed.current ?? fallback);
-          setFailed(true);
+        if (request !== latest.current) return;
+        setFailed(true);
+        // Show what is really stored: an earlier picker of this pair may have saved a goal this
+        // one never saw. If even reading fails, fall back to what this picker knows.
+        let stored = confirmed.current ?? fallback;
+        try {
+          stored = (await getRepositories().plans.get(userId, target)).dailyGoalMinutes;
+        } catch {
+          // keep the fallback
         }
+        if (request === latest.current) setChosen(stored);
       }
     });
   };
