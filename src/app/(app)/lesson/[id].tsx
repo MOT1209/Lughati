@@ -9,15 +9,17 @@ import { ListeningPractice } from '@/components/ListeningPractice';
 import { MIN_MATCH_WORDS, VocabularyMatchGame } from '@/components/VocabularyMatchGame';
 import { PronounceButton } from '@/components/PronounceButton';
 import { ScreenHero } from '@/components/ScreenHero';
-import { Button, Card, EmptyState, ErrorState, LoadingState, Screen, Text } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, Screen, Text } from '@/components/ui';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { useSpeechSupport } from '@/hooks/useSpeechSupport';
 import { useTheme } from '@/hooks/useTheme';
 import { useUiLocale } from '@/hooks/useUiLocale';
+import { loadAchievementStats } from '@/services/achievements';
 import { getRepositories } from '@/services/repositories';
 import { useAuthStore } from '@/store/authStore';
 import { useLearningStore } from '@/store/learningStore';
 import type { LessonResult } from '@/types';
+import { newlyUnlocked, type AchievementStatus } from '@/utils/achievements';
 import { localize } from '@/utils/localize';
 import { isolateTerm, meaningOf } from '@/utils/meaning';
 import { OPTIONS_PER_EXERCISE } from '@/utils/exercises';
@@ -25,6 +27,12 @@ import { isPassed, lessonXp, PASS_RATIO, studyMinutesOf } from '@/utils/progress
 import { showAlert } from '@/utils/dialog';
 
 type Step = 'intro' | 'quiz' | 'practice' | 'listening' | 'summary';
+
+/** What this run changed beyond the score: shown on the summary, never required for saving. */
+interface Celebration {
+  goalReached: boolean;
+  unlocked: AchievementStatus[];
+}
 
 export default function LessonScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -41,6 +49,7 @@ export default function LessonScreen() {
   const saving = useRef(false); // a double tap on the last button must not record the lesson twice
   const quizStartedAt = useRef(0); // study time is what the run really took, not the lesson's estimate
   const [leaving, setLeaving] = useState(false);
+  const [celebration, setCelebration] = useState<Celebration | null>(null);
 
   useEffect(() => {
     if (step === 'quiz') quizStartedAt.current = Date.now();
@@ -112,10 +121,24 @@ export default function LessonScreen() {
     saving.current = true;
     setSaveFailed(false);
     setResult(final);
+    setCelebration(null);
+    const repos = getRepositories();
+    // The state before the run, to tell what it unlocked. Best effort: it never blocks saving.
+    const snapshot = () => Promise.all([loadAchievementStats(userId), repos.plans.get(userId, lesson.targetLanguage)]);
+    const before = await snapshot().catch(() => null);
     try {
       const minutes = studyMinutesOf(Date.now() - quizStartedAt.current);
-      await getRepositories().progress.completeLesson(userId, lesson.id, final, { minutes });
+      await repos.progress.completeLesson(userId, lesson.id, final, { minutes });
       notifyProgressChanged();
+      const after = before ? await snapshot().catch(() => null) : null;
+      if (before && after) {
+        const [statsBefore, planBefore] = before;
+        const [statsAfter, planAfter] = after;
+        setCelebration({
+          goalReached: planBefore.minutesToday < planBefore.dailyGoalMinutes && planAfter.minutesToday >= planAfter.dailyGoalMinutes,
+          unlocked: newlyUnlocked(statsBefore, statsAfter),
+        });
+      }
       setStep('summary');
     } catch {
       setSaveFailed(true);
@@ -199,6 +222,28 @@ export default function LessonScreen() {
             </Text>
           )}
           <Text color="onHeroMuted">{t('lesson.summaryXp', { xp: lessonXp(result) })}</Text>
+          {celebration && (celebration.goalReached || celebration.unlocked.length > 0) ? (
+            <View style={{ gap: spacing.xs, marginTop: spacing.sm, alignItems: 'center' }} accessibilityLiveRegion="polite">
+              {celebration.goalReached ? (
+                <View style={[styles.word, { gap: spacing.xs }]}>
+                  <Icon name="checkmark-circle" color="heroGold" />
+                  <Text variant="bodyStrong" color="heroGold">
+                    {t('lesson.goalReached')}
+                  </Text>
+                </View>
+              ) : null}
+              {celebration.unlocked.map((achievement) => (
+                <View key={achievement.id} style={[styles.word, { gap: spacing.xs }]}>
+                  <Icon name={achievement.icon} color="heroGold" />
+                  <Text variant="bodyStrong" color="onHero">
+                    {t('lesson.newAchievement', {
+                      title: t(`achievements.items.${achievement.id}.title` as 'achievements.items.first-lesson.title'),
+                    })}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </LinearGradient>
         {passed ? null : <Button title={t('lesson.retryLesson')} variant="gold" icon="refresh-outline" onPress={retryLesson} />}
         <Button

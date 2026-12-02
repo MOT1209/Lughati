@@ -90,6 +90,61 @@ describe('Lesson screen', () => {
     expect(useLearningStore.getState().progressVersion).toBe(1);
   }, SLOW_TEST_TIMEOUT);
 
+  it('celebrates the daily goal and the achievements a run unlocked', async () => {
+    const repos = createMockRepositories();
+    let planReads = 0;
+    registerRepositories({
+      ...repos,
+      plans: {
+        ...repos.plans,
+        // A 5-minute goal that this run completes: 0 minutes before it, 5 after.
+        get: async (userId, language) => {
+          planReads += 1;
+          return { ...(await repos.plans.get(userId, language)), dailyGoalMinutes: 5, minutesToday: planReads === 1 ? 0 : 5 };
+        },
+      },
+    });
+    await renderRouter(routes, { initialUrl: '/lesson/de-a1-3' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Start exercises' }));
+    const words = vocabulary.filter((w) => w.lessonId === 'de-a1-3');
+    const exercises = buildExercises('de-a1-3', words, sentencesOf('de-a1-3'));
+    for (const [index, exercise] of exercises.entries()) {
+      await answerExercise(exercise, { words, correct: true });
+      await act(async () => {
+        await fireEvent.press(screen.getByRole('button', { name: index === exercises.length - 1 ? 'Finish' : 'Next' }));
+      });
+    }
+    expect(await screen.findByText('Daily goal reached. Well done!')).toBeTruthy();
+    expect(screen.getByText('New achievement: First step')).toBeTruthy();
+    expect(screen.getByText('New achievement: Flawless')).toBeTruthy();
+  }, SLOW_TEST_TIMEOUT);
+
+  it('still saves and shows the summary when achievements cannot be read', async () => {
+    const repos = createMockRepositories();
+    registerRepositories({
+      ...repos,
+      snapshots: {
+        ...repos.snapshots,
+        exportSnapshot: async () => {
+          throw new Error('corrupt');
+        },
+      },
+    });
+    await renderRouter(routes, { initialUrl: '/lesson/de-a1-3' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Start exercises' }));
+    const words = vocabulary.filter((w) => w.lessonId === 'de-a1-3');
+    const exercises = buildExercises('de-a1-3', words, sentencesOf('de-a1-3'));
+    for (const [index, exercise] of exercises.entries()) {
+      await answerExercise(exercise, { words, correct: true });
+      await act(async () => {
+        await fireEvent.press(screen.getByRole('button', { name: index === exercises.length - 1 ? 'Finish' : 'Next' }));
+      });
+    }
+    expect(await screen.findByText('Well done! Lesson complete')).toBeTruthy();
+    expect(screen.queryByText(/^New achievement/)).toBeNull();
+    expect((await getRepositories().progress.get('', 'de'))?.completedLessonIds).toContain('de-a1-3');
+  }, SLOW_TEST_TIMEOUT);
+
   it('keeps the quiz and offers a retry when saving fails', async () => {
     const repos = createMockRepositories();
     let attempts = 0;

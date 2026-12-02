@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { DailyGoalSetting } from '@/components/DailyGoalSetting';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { SettingsSection } from '@/components/SettingsSection';
 import { Button, Screen, Text } from '@/components/ui';
@@ -143,6 +144,10 @@ export default function Settings() {
 
       <SettingsSection icon="language-outline" title={t('settings.learningLanguages')}>
         <Button title={t('settings.learningLanguages')} variant="secondary" icon="swap-horizontal-outline" onPress={() => router.push(ROUTES.setupLanguages)} />
+      </SettingsSection>
+
+      <SettingsSection icon="flag-outline" title={t('settings.dailyGoal')}>
+        <DailyGoalSetting />
       </SettingsSection>
 
       <SettingsSection icon="person-circle-outline" title={t('settings.account')}>

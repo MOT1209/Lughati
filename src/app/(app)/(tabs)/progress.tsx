@@ -2,10 +2,12 @@ import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { AchievementList } from '@/components/AchievementList';
 import { HeroProgress } from '@/components/HeroProgress';
 import { ScreenHero } from '@/components/ScreenHero';
 import { StreakChip } from '@/components/StreakChip';
 import { Button, Card, ErrorState, LoadingState, Screen, StatTile, Text } from '@/components/ui';
+import { useAchievements } from '@/hooks/useAchievements';
 import { useCurrentLearning } from '@/hooks/useCurrentLearning';
 import { useTheme } from '@/hooks/useTheme';
 import { useUiLocale } from '@/hooks/useUiLocale';
@@ -17,6 +19,7 @@ export default function Progress() {
   const { spacing } = useTheme();
   const { locale } = useUiLocale();
   const learning = useCurrentLearning();
+  const achievements = useAchievements();
 
   if (learning.status === 'loading') {
     return (
@@ -80,6 +83,14 @@ export default function Progress() {
         ) : (
           <Button title={t('progress.continueLearning')} variant="secondary" onPress={() => router.push(ROUTES.learn)} />
         )}
+
+        {/* Achievements load on their own: a failure there never hides the rest of the screen. */}
+        {achievements.status === 'success' ? <AchievementList achievements={achievements.data} /> : null}
+        {achievements.status === 'error' ? (
+          <Text color="textSecondary" accessibilityLiveRegion="polite">
+            {t('achievements.loadFailed')}
+          </Text>
+        ) : null}
       </View>
     </Screen>
   );

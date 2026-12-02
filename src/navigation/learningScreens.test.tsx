@@ -8,7 +8,7 @@ import ProgressScreen from '@/app/(app)/(tabs)/progress';
 import ReviewScreen from '@/app/(app)/(tabs)/review';
 import LessonScreen from '@/app/(app)/lesson/[id]';
 import { setUiLocale } from '@/i18n';
-import { registerRepositories } from '@/services/repositories';
+import { getRepositories, registerRepositories } from '@/services/repositories';
 import { createMockRepositories } from '@/services/repositories/mock';
 import { getSpeechService, registerSpeechService } from '@/services/speech';
 import { useAuthStore } from '@/store/authStore';
@@ -122,6 +122,22 @@ describe('Progress screen', () => {
     expect(screen.getByText('Current lesson')).toBeTruthy();
     expect(screen.getByText('Greetings and politeness')).toBeTruthy();
     expect(screen.getByText('Lessons completed')).toBeTruthy();
+  }, SLOW_TEST_TIMEOUT);
+
+  it('lists the achievements, all locked with their progress for a new learner', async () => {
+    await renderRouter({ progress: ProgressScreen }, { initialUrl: '/progress' });
+    expect(await screen.findByText('Achievements')).toBeTruthy();
+    expect(screen.getByText('0 of 16 unlocked')).toBeTruthy();
+    expect(screen.getByLabelText('First step. Complete your first lesson. 0 / 1')).toBeTruthy();
+  }, SLOW_TEST_TIMEOUT);
+
+  it('unlocks achievements from recorded learning', async () => {
+    await getRepositories().progress.completeLesson('u1', 'de-a1-1', { correct: 17, total: 17 }, { minutes: 3 });
+    await renderRouter({ progress: ProgressScreen }, { initialUrl: '/progress' });
+    expect(await screen.findByText('2 of 16 unlocked')).toBeTruthy();
+    expect(screen.getByLabelText('First step. Complete your first lesson. Unlocked')).toBeTruthy();
+    expect(screen.getByLabelText('Flawless. Finish a lesson with every answer right. Unlocked')).toBeTruthy();
+    expect(screen.getByLabelText('Ten lessons. Complete 10 lessons. 1 / 10')).toBeTruthy();
   }, SLOW_TEST_TIMEOUT);
 });
 
