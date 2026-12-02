@@ -5,13 +5,15 @@ import { Icon, Text, type IconName } from '@/components/ui';
 import { MIN_TOUCH_TARGET } from '@/constants/app';
 import { useTheme } from '@/hooks/useTheme';
 
-import { INK_COLORS, PEN_WIDTHS, type Tool } from './model';
+import { INK_COLORS, PEN_WIDTHS, TABLE_SIZES, type Tool } from './model';
 
 const TOOLS: { tool: Tool; icon: IconName }[] = [
   { tool: 'pen', icon: 'brush-outline' },
   { tool: 'line', icon: 'remove-outline' },
   { tool: 'rect', icon: 'square-outline' },
   { tool: 'ellipse', icon: 'ellipse-outline' },
+  { tool: 'text', icon: 'text-outline' },
+  { tool: 'table', icon: 'grid-outline' },
   { tool: 'eraser', icon: 'close-circle-outline' },
 ];
 
@@ -22,6 +24,8 @@ interface Props {
   canUndo: boolean;
   canRedo: boolean;
   onTool: (tool: Tool) => void;
+  table: { rows: number; cols: number };
+  onTable: (size: { rows: number; cols: number }) => void;
   onColor: (color: string) => void;
   onWidth: (width: number) => void;
   onUndo: () => void;
@@ -32,7 +36,7 @@ interface Props {
 export function Toolbar(p: Props) {
   const { t } = useTranslation();
   const { colors, spacing, radius } = useTheme();
-  const toolName = { pen: t('whiteboard.tool.pen'), line: t('whiteboard.tool.line'), rect: t('whiteboard.tool.rect'), ellipse: t('whiteboard.tool.ellipse'), eraser: t('whiteboard.tool.eraser') };
+  const toolName: Record<Tool, string> = { pen: t('whiteboard.tool.pen'), line: t('whiteboard.tool.line'), rect: t('whiteboard.tool.rect'), ellipse: t('whiteboard.tool.ellipse'), text: t('whiteboard.tool.text'), table: t('whiteboard.tool.table'), eraser: t('whiteboard.tool.eraser') };
   const colorName: Record<string, string> = { '#111111': t('whiteboard.color.#111111'), '#0F766E': t('whiteboard.color.#0F766E'), '#C62828': t('whiteboard.color.#C62828'), '#1D4ED8': t('whiteboard.color.#1D4ED8'), '#B7791F': t('whiteboard.color.#B7791F') };
   const widthName: Record<number, string> = { 2: t('whiteboard.width.2'), 5: t('whiteboard.width.5'), 10: t('whiteboard.width.10') };
 
@@ -74,6 +78,21 @@ export function Toolbar(p: Props) {
           </Pressable>
         ))}
       </View>
+      {p.tool === 'table' ? (
+        <View style={[styles.row, { gap: spacing.sm }]} accessibilityRole="radiogroup" accessibilityLabel={t('whiteboard.tableSize')}>
+          {TABLE_SIZES.map((size) => {
+            const on = p.table.rows === size.rows && p.table.cols === size.cols;
+            const label = t('whiteboard.tableDims', { rows: size.rows, cols: size.cols });
+            return (
+              <Pressable key={`${size.rows}x${size.cols}`} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: on }} onPress={() => p.onTable(size)} style={[button(on), { paddingHorizontal: spacing.md }]}>
+                <Text variant="bodyStrong" color={on ? 'primary' : 'text'}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -1,6 +1,6 @@
-export type Tool = 'pen' | 'line' | 'rect' | 'ellipse' | 'eraser';
+export type Tool = 'pen' | 'line' | 'rect' | 'ellipse' | 'text' | 'table' | 'eraser';
 /** What a stroke draws: a free-hand path or a shape from two corner points. */
-export type StrokeKind = 'pen' | 'line' | 'rect' | 'ellipse';
+export type StrokeKind = 'pen' | 'line' | 'rect' | 'ellipse' | 'text' | 'table';
 
 export interface Point {
   x: number;
@@ -12,9 +12,22 @@ export interface Stroke {
   kind: StrokeKind;
   color: string; // #rrggbb
   width: number;
-  /** pen: the path; line/rect/ellipse: [start, end]. */
+  /** pen: the path; line/rect/ellipse/table: [start, end]; text: [top-start corner]. */
   points: Point[];
+  /** text only: the words written on the board. */
+  text?: string;
+  /** table only: grid size. */
+  rows?: number;
+  cols?: number;
 }
+
+/** Font size of a text element: grows with the chosen pen width. */
+export const textSize = (width: number) => 14 + width * 2;
+export const TABLE_SIZES: { rows: number; cols: number }[] = [
+  { rows: 2, cols: 2 },
+  { rows: 3, cols: 3 },
+  { rows: 4, cols: 3 },
+];
 
 /** Persisted document (also the shape stored in Supabase `whiteboards.doc`). */
 export interface Board {
@@ -36,6 +49,8 @@ export const LIMITS = {
   widthMax: 40,
   coordinate: 100_000,
   history: 100,
+  textLength: 200,
+  tableCells: 10,
   boardsPerUser: 50,
   /** Upper bound of one serialized board; matches the planned database CHECK. */
   bytes: 512 * 1024,
