@@ -64,25 +64,42 @@ export class DeviceReminderService implements ReminderService {
     return toPermission(await notifications.requestPermissionsAsync());
   }
 
-  async scheduleDaily(time: ReminderTime, content: ReminderContent): Promise<void> {
-    const notifications = await this.load();
-    await this.cancel();
-    if (Platform.OS === 'android') {
-      await notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
-        name: content.channelName,
-        importance: notifications.AndroidImportance.DEFAULT,
+  // Schedule and cancel run one at a time, in the order they were asked for: a cancel that comes
+  // while a schedule is still in flight runs after it, so turning reminders off never leaves a
+  // reminder from an earlier schedule behind.
+  private queue: Promise<unknown> = Promise.resolve();
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  scheduleDaily(time: ReminderTime, content: ReminderContent): Promise<void> {
+    return this.serial(async () => {
+      const notifications = await this.load();
+      // The channel first: if that fails, the reminder already scheduled is left in place.
+      if (Platform.OS === 'android') {
+        await notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
+          name: content.channelName,
+          importance: notifications.AndroidImportance.DEFAULT,
+        });
+      }
+      // Cancel before scheduling so there is never a second reminder, whatever the platform does
+      // with a repeated identifier.
+      await notifications.cancelScheduledNotificationAsync(REMINDER_ID);
+      const { hour, minute } = validTime(time);
+      await notifications.scheduleNotificationAsync({
+        identifier: REMINDER_ID,
+        content: { title: content.title, body: content.body },
+        trigger: { type: notifications.SchedulableTriggerInputTypes.DAILY, hour, minute, channelId: REMINDER_CHANNEL_ID },
       });
-    }
-    const { hour, minute } = validTime(time);
-    await notifications.scheduleNotificationAsync({
-      identifier: REMINDER_ID,
-      content: { title: content.title, body: content.body },
-      trigger: { type: notifications.SchedulableTriggerInputTypes.DAILY, hour, minute, channelId: REMINDER_CHANNEL_ID },
     });
   }
 
-  async cancel(): Promise<void> {
-    await (await this.load()).cancelScheduledNotificationAsync(REMINDER_ID);
+  cancel(): Promise<void> {
+    return this.serial(async () => {
+      await (await this.load()).cancelScheduledNotificationAsync(REMINDER_ID);
+    });
   }
 }
 

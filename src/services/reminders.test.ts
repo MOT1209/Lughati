@@ -60,6 +60,42 @@ describe('DeviceReminderService', () => {
   });
 });
 
+describe('DeviceReminderService ordering and failures', () => {
+  it('runs a cancel that arrives during a schedule after it, so turning off always wins', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    mockNotifications.scheduleNotificationAsync.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (release = () => (order.push('scheduled'), resolve('id')))),
+    );
+    mockNotifications.cancelScheduledNotificationAsync.mockImplementation(async () => {
+      order.push('cancelled');
+    });
+    const service = new DeviceReminderService();
+    const scheduling = service.scheduleDaily({ hour: 8, minute: 0 }, content);
+    const cancelling = service.cancel();
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    release();
+    await Promise.all([scheduling, cancelling]);
+    // The schedule's own cancel, then its schedule, then the learner's cancel.
+    expect(order).toEqual(['cancelled', 'scheduled', 'cancelled']);
+  });
+
+  it('keeps going after a failed operation and leaves the reminder alone when the channel fails', async () => {
+    const os = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    try {
+      mockNotifications.setNotificationChannelAsync.mockRejectedValueOnce(new Error('channel'));
+      const service = new DeviceReminderService();
+      await expect(service.scheduleDaily({ hour: 8, minute: 0 }, content)).rejects.toThrow('channel');
+      expect(mockNotifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+      await service.scheduleDaily({ hour: 9, minute: 0 }, content);
+      expect(mockNotifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
+    }
+  });
+});
+
 describe('UnsupportedReminderService', () => {
   it('reports no support and does nothing', async () => {
     const service = new UnsupportedReminderService();

@@ -40,6 +40,6 @@ export async function answerExercise(exercise: Exercise, { words, correct, sourc
 
   const id = correct ? exercise.answer : exercise.options.find((option) => option !== exercise.answer)!;
   const word = byId.get(id)!;
-  const text = exercise.type === 'multiple-choice' ? meaningOf(word, source) : isolateLtr(word.term);
+  const text = exercise.type === 'multiple-choice' ? meaningOf(word, source) : isolateIn(word.targetLanguage, word.term);
   await fireEvent.press(await screen.findByRole('button', { name: `Option: ${text}` }));
 }

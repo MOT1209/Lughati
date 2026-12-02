@@ -71,6 +71,21 @@ describe('ReminderSetting', () => {
     expect(service.cancels).toBe(1);
   });
 
+  it('stays on and says so when cancelling fails, so turning it off can be retried', async () => {
+    const service = new FakeReminderService('granted');
+    service.cancel = async () => {
+      throw new Error('busy');
+    };
+    registerReminderService(service);
+    await act(() => usePreferencesStore.setState({ reminder: { enabled: true, hour: 20, minute: 0 } }));
+    await render(<ReminderSetting />);
+    await act(async () => {
+      await fireEvent(toggle(), 'valueChange', false);
+    });
+    expect(usePreferencesStore.getState().reminder.enabled).toBe(true);
+    expect(screen.getByText('We could not change the reminder. Please try again.')).toBeTruthy();
+  });
+
   it('warns when a reminder that is on is no longer allowed by the system', async () => {
     registerReminderService(new FakeReminderService('denied'));
     await act(() => usePreferencesStore.setState({ reminder: { enabled: true, hour: 20, minute: 0 } }));

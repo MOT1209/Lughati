@@ -145,6 +145,23 @@ describe('Lesson screen', () => {
     expect((await getRepositories().progress.get('', 'de'))?.completedLessonIds).toContain('de-a1-3');
   }, SLOW_TEST_TIMEOUT);
 
+  it('saves and shows the summary even when reading achievements never finishes', async () => {
+    const repos = createMockRepositories();
+    registerRepositories({ ...repos, snapshots: { ...repos.snapshots, exportSnapshot: () => new Promise(() => {}) } });
+    await renderRouter(routes, { initialUrl: '/lesson/de-a1-3' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Start exercises' }));
+    const words = vocabulary.filter((w) => w.lessonId === 'de-a1-3');
+    const exercises = buildExercises('de-a1-3', words, sentencesOf('de-a1-3'));
+    for (const [index, exercise] of exercises.entries()) {
+      await answerExercise(exercise, { words, correct: true });
+      await act(async () => {
+        await fireEvent.press(screen.getByRole('button', { name: index === exercises.length - 1 ? 'Finish' : 'Next' }));
+      });
+    }
+    expect(await screen.findByText('Well done! Lesson complete', {}, { timeout: 5000 })).toBeTruthy();
+    expect((await getRepositories().progress.get('', 'de'))?.completedLessonIds).toContain('de-a1-3');
+  }, SLOW_TEST_TIMEOUT);
+
   it('keeps the quiz and offers a retry when saving fails', async () => {
     const repos = createMockRepositories();
     let attempts = 0;

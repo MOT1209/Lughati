@@ -30,6 +30,26 @@ import { showAlert } from '@/utils/dialog';
 
 type Step = 'intro' | 'quiz' | 'practice' | 'listening' | 'summary';
 
+/** How long the summary waits for achievement data before showing without it. */
+const CELEBRATION_TIMEOUT_MS = 2000;
+
+/** The value, or null when the promise rejects or takes longer than `ms`. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
 /** What this run changed beyond the score: shown on the summary, never required for saving. */
 interface Celebration {
   goalReached: boolean;
@@ -125,15 +145,18 @@ export default function LessonScreen() {
     setSaveFailed(false);
     setResult(final);
     setCelebration(null);
+    // Study time is the quiz itself: taken before any wait below, so it never counts storage work.
+    const minutes = studyMinutesOf(Date.now() - quizStartedAt.current);
     const repos = getRepositories();
-    // The state before the run, to tell what it unlocked. Best effort: it never blocks saving.
-    const snapshot = () => Promise.all([loadAchievementStats(userId), repos.plans.get(userId, lesson.targetLanguage)]);
-    const before = await snapshot().catch(() => null);
+    // The state before the run, to tell what it unlocked. Best effort: a failed or stalled read
+    // gives up after CELEBRATION_TIMEOUT_MS and never blocks saving.
+    const snapshot = () =>
+      withTimeout(Promise.all([loadAchievementStats(userId), repos.plans.get(userId, lesson.targetLanguage)]), CELEBRATION_TIMEOUT_MS);
+    const before = await snapshot();
     try {
-      const minutes = studyMinutesOf(Date.now() - quizStartedAt.current);
       await repos.progress.completeLesson(userId, lesson.id, final, { minutes });
       notifyProgressChanged();
-      const after = before ? await snapshot().catch(() => null) : null;
+      const after = before ? await snapshot() : null;
       if (before && after) {
         const [statsBefore, planBefore] = before;
         const [statsAfter, planAfter] = after;

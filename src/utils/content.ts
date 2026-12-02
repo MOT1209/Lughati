@@ -1,6 +1,14 @@
 import type { Exercise, Lesson, Localized, Sentence, Vocabulary } from '@/types';
 
-import { joinTokens, sentenceTokens } from './exercises';
+import { sentenceTokens } from './exercises';
+
+/** Same words, any order, token by token (so two words merged into one tile do not pass). */
+function sameTokens(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return left.every((token, i) => token === right[i]);
+}
 
 /**
  * Validation of a lesson content bundle (lesson + its words + its exercises). Content sources are
@@ -86,10 +94,7 @@ export function validateLessonContent(
       const sentence = sentencesById.get(exercise.subjectId);
       if (!sentence) {
         issues.push({ path: label, message: `subjectId "${exercise.subjectId}" is not a sentence of this lesson` });
-      } else if (
-        !exercise.tiles ||
-        joinTokens([...exercise.tiles].sort()) !== joinTokens(sentenceTokens(sentence.text).sort())
-      ) {
+      } else if (!exercise.tiles || !sameTokens(exercise.tiles, sentenceTokens(sentence.text))) {
         issues.push({ path: label, message: 'tiles are not the words of the sentence' });
       }
       if (exercise.answer !== exercise.subjectId) issues.push({ path: label, message: 'answer is not the sentence' });

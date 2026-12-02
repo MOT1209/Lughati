@@ -54,9 +54,11 @@ export function ReminderSetting() {
         setBlocked(permission !== 'granted');
         if (permission === 'granted') setReminder({ ...reminder, enabled: true });
       } else {
+        // Cancel first: if it fails, the switch stays on (the reminder still exists) and the
+        // learner can simply try again.
+        await service.cancel();
         setReminder({ ...reminder, enabled: false });
         setBlocked(false);
-        await service.cancel();
       }
     } catch {
       setFailed(true);

@@ -69,6 +69,40 @@ describe('DailyGoalSetting', () => {
     expect(screen.getByRole('radio', { name: `${before} min` })).toBeChecked();
   });
 
+  it('falls back to the last saved goal, not an earlier pending choice, when overlapping saves fail', async () => {
+    const repos = createMockRepositories();
+    const before = (await repos.plans.get('u1', 'de')).dailyGoalMinutes;
+    registerRepositories({
+      ...repos,
+      plans: {
+        ...repos.plans,
+        setDailyGoal: async () => {
+          throw new Error('disk full');
+        },
+      },
+    });
+    await render(<DailyGoalSetting />);
+    const [first, second] = [5, 30].filter((m) => m !== before);
+    await act(async () => {
+      await fireEvent.press(await screen.findByRole('radio', { name: `${first} min` }));
+      await fireEvent.press(screen.getByRole('radio', { name: `${second} min` }));
+    });
+    expect(await screen.findByText('We could not save your daily goal.')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: `${before} min` })).toBeChecked();
+  });
+
+  it("starts from the new language's saved goal when the language changes", async () => {
+    await getRepositories().plans.setDailyGoal('u1', 'fr', 5);
+    await render(<DailyGoalSetting />);
+    await act(async () => {
+      await fireEvent.press(await screen.findByRole('radio', { name: '30 min' }));
+    });
+    expect(screen.getByRole('radio', { name: '30 min' })).toBeChecked();
+    await act(() => useLearningStore.setState({ profile: { source: 'ar', target: 'fr' } }));
+    expect(await screen.findByText('Minutes of study per day for French.')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '5 min' })).toBeChecked();
+  });
+
   it('shows nothing before a language is chosen', async () => {
     await act(() => useLearningStore.setState({ profile: null }));
     await render(<DailyGoalSetting />);

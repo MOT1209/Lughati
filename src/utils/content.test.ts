@@ -73,6 +73,14 @@ describe('validateLessonContent checks write and order exercises', () => {
     ]);
   });
 
+  it('flags two words merged into one tile, even though the letters are all there', () => {
+    const tokens = [...order.tiles!].sort();
+    const merged = { ...order, tiles: [`${tokens[0]} ${tokens[1]}`, ...tokens.slice(2)] };
+    expect(validateLessonContent(lesson, words, [merged], own)).toEqual([
+      { path: `exercise ${order.id}`, message: 'tiles are not the words of the sentence' },
+    ]);
+  });
+
   it('flags an order exercise about an unknown sentence and a write exercise about an unknown word', () => {
     expect(validateLessonContent(lesson, words, [order], [])).toContainEqual({
       path: `exercise ${order.id}`,
