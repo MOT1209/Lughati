@@ -58,7 +58,7 @@ describe('course content quality', () => {
   it.each(targets)('%s: every generated exercise has exactly one correct option and no repeated options', (code) => {
     for (const lesson of lessons.filter((l) => l.targetLanguage === code)) {
       const words = vocabulary.filter((w) => w.lessonId === lesson.id);
-      for (const exercise of buildExercises(lesson.id, words)) {
+      for (const exercise of buildExercises(lesson.id, words).filter((e) => e.type !== 'write')) {
         expect(exercise.options.filter((o) => o === exercise.answer)).toHaveLength(1);
         expect(new Set(exercise.options).size).toBe(exercise.options.length);
         expect(exercise.answer).toBe(exercise.subjectId);

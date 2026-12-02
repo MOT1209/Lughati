@@ -8,7 +8,7 @@ import ProgressScreen from '@/app/(app)/(tabs)/progress';
 import ReviewScreen from '@/app/(app)/(tabs)/review';
 import LessonScreen from '@/app/(app)/lesson/[id]';
 import { setUiLocale } from '@/i18n';
-import { registerRepositories } from '@/services/repositories';
+import { getRepositories, registerRepositories } from '@/services/repositories';
 import { createMockRepositories } from '@/services/repositories/mock';
 import { getSpeechService, registerSpeechService } from '@/services/speech';
 import { useAuthStore } from '@/store/authStore';
@@ -122,6 +122,51 @@ describe('Progress screen', () => {
     expect(screen.getByText('Current lesson')).toBeTruthy();
     expect(screen.getByText('Greetings and politeness')).toBeTruthy();
     expect(screen.getByText('Lessons completed')).toBeTruthy();
+  }, SLOW_TEST_TIMEOUT);
+
+  it("charts the last 7 days and opens a day's minutes on tap", async () => {
+    await getRepositories().progress.completeLesson('u1', 'de-a1-1', { correct: 12, total: 17 }, { minutes: 7 });
+    await renderRouter({ progress: ProgressScreen }, { initialUrl: '/progress' });
+    expect(await screen.findByText('Last 7 days')).toBeTruthy();
+    expect(screen.getByText(/7 minutes in total · 1 active day/)).toBeTruthy();
+    // Today is selected by default; the bars are buttons that announce their day and minutes.
+    expect(screen.getByText('Today: 7 minutes')).toBeTruthy();
+    const bars = screen.getAllByRole('button', { name: /: (no study|\d+ minutes?)$/ });
+    expect(bars).toHaveLength(7);
+    await fireEvent.press(bars[0]!);
+    expect(screen.getAllByText(/: no study$/).length).toBeGreaterThan(0);
+  }, SLOW_TEST_TIMEOUT);
+
+  it('lists the hardest words from review, with meaning and counts', async () => {
+    const repos = getRepositories();
+    for (const outcome of ['again', 'again', 'good'] as const) await repos.reviews.recordReview('u1', 'de', 'de-a1-1-w3', outcome);
+    await repos.reviews.recordReview('u1', 'de', 'de-a1-1-w1', 'again');
+    await repos.reviews.recordReview('u1', 'de', 'de-a1-1-w2', 'good');
+    await renderRouter({ progress: ProgressScreen }, { initialUrl: '/progress' });
+    expect(await screen.findByText('Your hardest words')).toBeTruthy();
+    const rows = screen.getAllByLabelText(/ wrong · \d+ right$/);
+    expect(rows.map((row) => row.props.accessibilityLabel)).toEqual(['Danke: شكراً. 2 wrong · 1 right', 'Hallo: مرحباً. 1 wrong · 0 right']);
+  }, SLOW_TEST_TIMEOUT);
+
+  it('invites a review when no word has been missed yet', async () => {
+    await renderRouter({ progress: ProgressScreen }, { initialUrl: '/progress' });
+    expect(await screen.findByText('Review your words: the ones you miss will show up here.')).toBeTruthy();
+  }, SLOW_TEST_TIMEOUT);
+
+  it('lists the achievements, all locked with their progress for a new learner', async () => {
+    await renderRouter({ progress: ProgressScreen }, { initialUrl: '/progress' });
+    expect(await screen.findByText('Achievements')).toBeTruthy();
+    expect(screen.getByText('0 of 16 unlocked')).toBeTruthy();
+    expect(screen.getByLabelText('First step. Complete your first lesson. 0 / 1')).toBeTruthy();
+  }, SLOW_TEST_TIMEOUT);
+
+  it('unlocks achievements from recorded learning', async () => {
+    await getRepositories().progress.completeLesson('u1', 'de-a1-1', { correct: 17, total: 17 }, { minutes: 3 });
+    await renderRouter({ progress: ProgressScreen }, { initialUrl: '/progress' });
+    expect(await screen.findByText('2 of 16 unlocked')).toBeTruthy();
+    expect(screen.getByLabelText('First step. Complete your first lesson. Unlocked')).toBeTruthy();
+    expect(screen.getByLabelText('Flawless. Finish a lesson with every answer right. Unlocked')).toBeTruthy();
+    expect(screen.getByLabelText('Ten lessons. Complete 10 lessons. 1 / 10')).toBeTruthy();
   }, SLOW_TEST_TIMEOUT);
 });
 

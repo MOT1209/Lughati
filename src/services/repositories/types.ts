@@ -13,6 +13,7 @@ import type {
   LevelId,
   Progress,
   ReviewOutcome,
+  Sentence,
   Streak,
   Vocabulary,
   VocabularyReviewState,
@@ -36,6 +37,10 @@ export interface LessonRepository {
   getByLanguage(language: LanguageCode): Promise<Lesson[]>;
   getById(id: string): Promise<Lesson | null>;
   getVocabulary(lessonId: string): Promise<Vocabulary[]>;
+  /** The words with these ids, in the same order; unknown ids are skipped. */
+  getWords(ids: readonly string[]): Promise<Vocabulary[]>;
+  /** The lesson's example sentences (used by its 'order' exercises). */
+  getSentences(lessonId: string): Promise<Sentence[]>;
   getExercises(lessonId: string): Promise<Exercise[]>;
 }
 
@@ -84,6 +89,8 @@ export interface VocabularyReviewRepository {
   get(userId: string, wordId: string): Promise<VocabularyReviewState | null>;
   /** States of the language due on or before the local calendar day of `now` (from the start of that day), oldest due first. */
   getDue(userId: string, language: LanguageCode, now?: Date): Promise<VocabularyReviewState[]>;
+  /** Every review state of the language (due or not), in no particular order. */
+  getAll(userId: string, language: LanguageCode): Promise<VocabularyReviewState[]>;
   recordReview(userId: string, language: LanguageCode, wordId: string, outcome: ReviewOutcome): Promise<VocabularyReviewState>;
 }
 

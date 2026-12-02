@@ -69,19 +69,34 @@ export interface Unit {
 }
 
 // 'multiple-choice': see the target word, pick its meaning. 'translate': see the meaning, pick the
-// target word. 'listen' and 'match' are reserved for later phases.
-export type ExerciseType = 'multiple-choice' | 'translate' | 'listen' | 'match';
+// target word. 'write': see the meaning, type the target word (checked leniently, utils/answerCheck).
+// 'order': see a sentence's meaning, put its shuffled words back in order. 'listen' is the
+// listening practice; 'match' is reserved.
+export type ExerciseType = 'multiple-choice' | 'translate' | 'write' | 'order' | 'listen' | 'match';
 
 export interface Exercise {
   id: string;
   lessonId: string;
   type: ExerciseType;
-  /** The vocabulary item being asked about. */
+  /** The vocabulary item being asked about ('order': the sentence id). */
   subjectId: string;
-  /** Vocabulary ids offered as answers, in display order. Includes `answer`. */
+  /** Vocabulary ids offered as answers, in display order. Includes `answer`. Empty for 'write' and 'order'. */
   options: string[];
-  /** Vocabulary id of the correct option. */
+  /** Id of the correct option ('write': the word id; 'order': the sentence id). */
   answer: string;
+  /** 'order' only: the sentence's words, shuffled (deterministically). */
+  tiles?: string[];
+}
+
+/** A short example sentence of a lesson, used by the 'order' exercise. */
+export interface Sentence {
+  id: string;
+  lessonId: string;
+  targetLanguage: LanguageCode;
+  /** The sentence in the language being learned. */
+  text: string;
+  /** The same sentence in every other course language; shown in the learner's source language. */
+  translations: Partial<Record<LanguageCode, string>>;
 }
 
 export interface Vocabulary {

@@ -8,6 +8,7 @@ import SettingsScreen from '@/app/(app)/settings';
 import { setUiLocale } from '@/i18n'; // also initializes i18n
 import * as appLanguage from '@/services/appLanguage';
 import { AuthError, MockAuthService, registerAuthService } from '@/services/auth';
+import { DeviceReminderService, registerReminderService, UnsupportedReminderService } from '@/services/reminders';
 import { createMemoryStorage } from '@/services/storage';
 import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
@@ -74,11 +75,19 @@ describe('Settings screen', () => {
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
   }, SLOW_TEST_TIMEOUT);
 
-  it('offers no daily reminder switch while no reminder can actually be scheduled', async () => {
+  it('offers no daily reminder switch where no reminder can actually be scheduled (web)', async () => {
+    registerReminderService(new UnsupportedReminderService());
     await renderRouter(routes, { initialUrl: '/settings' });
     expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy();
-    expect(screen.queryByText('Daily learning reminder')).toBeNull();
+    expect(screen.queryByText('Daily reminder')).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
+  }, SLOW_TEST_TIMEOUT);
+
+  it('offers the daily reminder switch where reminders are scheduled on the device', async () => {
+    registerReminderService(new DeviceReminderService());
+    await renderRouter(routes, { initialUrl: '/settings' });
+    expect(await screen.findByText('Daily reminder')).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Remind me to study every day' })).toBeTruthy();
   }, SLOW_TEST_TIMEOUT);
 
   it('reverts the language choice and says so when applying it fails', async () => {

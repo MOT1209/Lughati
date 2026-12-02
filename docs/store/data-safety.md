@@ -22,6 +22,7 @@
 - Security practices: data encrypted in transit; users can request deletion; row-level security isolates accounts.
 - Whiteboard drawings are synced to the signed-in account (Supabase table `whiteboards`, owner-only RLS); the web app keeps the session in browser localStorage.
 - Pronunciation (`expo-speech`) hands lesson words to the device's TTS engine; no user data is passed.
+- Daily reminder (`expo-notifications`, opt-in): a **local** notification scheduled on the device; no push token is requested and nothing is sent anywhere. It adds the Android permissions `POST_NOTIFICATIONS` (asked only when the learner turns the reminder on) and `RECEIVE_BOOT_COMPLETED` (so the reminder survives a restart). Neither collects data.
 
 ## App content
 - Privacy policy URL: a public link to the hosted `docs/store/privacy-policy.md` (see RELEASE_ANDROID.md). **Must be live before submission.**
