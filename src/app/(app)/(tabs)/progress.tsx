@@ -3,14 +3,18 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { AchievementList } from '@/components/AchievementList';
+import { HardWordsCard } from '@/components/HardWordsCard';
 import { HeroProgress } from '@/components/HeroProgress';
 import { ScreenHero } from '@/components/ScreenHero';
 import { StreakChip } from '@/components/StreakChip';
+import { WeeklyActivityChart } from '@/components/WeeklyActivityChart';
 import { Button, Card, ErrorState, LoadingState, Screen, StatTile, Text } from '@/components/ui';
 import { useAchievements } from '@/hooks/useAchievements';
 import { useCurrentLearning } from '@/hooks/useCurrentLearning';
+import { useProgressInsights } from '@/hooks/useProgressInsights';
 import { useTheme } from '@/hooks/useTheme';
 import { useUiLocale } from '@/hooks/useUiLocale';
+import { useLearningStore } from '@/store/learningStore';
 import { localize } from '@/utils/localize';
 import { ROUTES } from '@/utils/routing';
 
@@ -20,6 +24,8 @@ export default function Progress() {
   const { locale } = useUiLocale();
   const learning = useCurrentLearning();
   const achievements = useAchievements();
+  const source = useLearningStore((s) => s.profile?.source ?? null);
+  const insights = useProgressInsights(learning.status === 'success' ? (learning.data.language?.code ?? null) : null);
 
   if (learning.status === 'loading') {
     return (
@@ -64,6 +70,19 @@ export default function Progress() {
           <StatTile icon="time-outline" value={String(progress?.minutesLearned ?? 0)} label={t('progress.statMinutes')} />
           <StatTile icon="school-outline" value={String(completedLessons)} label={t('progress.statLessons')} />
         </View>
+
+        {/* The week chart and hard words load on their own: a failure never hides the rest. */}
+        {insights.status === 'success' && insights.data ? (
+          <>
+            <WeeklyActivityChart days={insights.data.week} today={insights.data.today} goalMinutes={insights.data.goalMinutes} />
+            <HardWordsCard words={insights.data.hardWords} source={source} />
+          </>
+        ) : null}
+        {insights.status === 'error' ? (
+          <Text color="textSecondary" accessibilityLiveRegion="polite">
+            {t('progress.insightsFailed')}
+          </Text>
+        ) : null}
 
         {lesson ? (
           <Card style={{ gap: spacing.xs }}>

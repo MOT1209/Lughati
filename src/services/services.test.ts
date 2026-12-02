@@ -134,6 +134,20 @@ describe('lesson content and completion', () => {
     expect(await repos.lessons.getExercises('nope')).toEqual([]);
   });
 
+  it('looks words up by id in the given order and skips unknown ids', async () => {
+    const repos = createMockRepositories();
+    expect((await repos.lessons.getWords(['de-a1-1-w3', 'nope', 'de-a1-1-w1'])).map((w) => w.term)).toEqual(['Danke', 'Hallo']);
+  });
+
+  it('lists every review state of a language, due or not, and only its own', async () => {
+    const repos = createMockRepositories();
+    await repos.reviews.recordReview('u1', 'de', 'de-a1-1-w1', 'easy');
+    await repos.reviews.recordReview('u1', 'fr', 'fr-a1-1-w1', 'good');
+    await repos.reviews.recordReview('u2', 'de', 'de-a1-1-w2', 'good');
+    expect((await repos.reviews.getAll('u1', 'de')).map((r) => r.wordId)).toEqual(['de-a1-1-w1']);
+    expect(await repos.reviews.getDue('u1', 'de')).toEqual([]);
+  });
+
   it('completeLesson updates progress and study time, and is isolated per repository instance', async () => {
     const repos = createMockRepositories();
     const other = createMockRepositories();
