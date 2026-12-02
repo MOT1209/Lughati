@@ -3,6 +3,7 @@ import { languages } from '@/mocks/languages';
 import { lessons } from '@/mocks/lessons';
 import { levels } from '@/mocks/levels';
 import { getMockPlan, getMockProgress } from '@/mocks/progress';
+import { sentences } from '@/mocks/sentences';
 import { vocabulary } from '@/mocks/vocabulary';
 import type {
   ActivityDay,
@@ -257,8 +258,13 @@ export function createMockRepositories({ storage = createMemoryStorage(), now = 
           .sort((a, b) => levelRank(a.levelId) - levelRank(b.levelId) || a.order - b.order),
       getById: async (id) => lessonOf(id) ?? null,
       getVocabulary: async (lessonId) => vocabulary.filter((w) => w.lessonId === lessonId),
+      getSentences: async (lessonId) => sentences.filter((s) => s.lessonId === lessonId),
       getExercises: async (lessonId) =>
-        buildExercises(lessonId, vocabulary.filter((w) => w.lessonId === lessonId)),
+        buildExercises(
+          lessonId,
+          vocabulary.filter((w) => w.lessonId === lessonId),
+          sentences.filter((s) => s.lessonId === lessonId),
+        ),
     },
     progress: {
       get: readProgress,

@@ -6,12 +6,18 @@ import { Alert } from 'react-native';
 import LearnScreen from '@/app/(app)/(tabs)/learn';
 import LessonScreen from '@/app/(app)/lesson/[id]';
 import { setUiLocale } from '@/i18n';
+import { answerExercise } from '@/components/LessonQuiz.testDriver';
+import { sentences } from '@/mocks/sentences';
 import { vocabulary } from '@/mocks/vocabulary';
 import { getRepositories, registerRepositories } from '@/services/repositories';
 import { createMockRepositories } from '@/services/repositories/mock';
 import { useLearningStore } from '@/store/learningStore';
 import { isolateLtr } from '@/utils/bidi';
 import { buildExercises } from '@/utils/exercises';
+
+const sentencesOf = (lessonId: string) => sentences.filter((s) => s.lessonId === lessonId);
+// de-a1-3: 6 words twice, 3 to type, 2 sentences to order.
+const QUIZ_LENGTH = 17;
 
 const routes = {
   'learn': LearnScreen,
@@ -66,21 +72,19 @@ describe('Lesson screen', () => {
     expect(await screen.findByText(isolateLtr('eins'))).toBeTruthy();
 
     const words = vocabulary.filter((w) => w.lessonId === 'de-a1-3');
-    const byId = new Map(words.map((w) => [w.id, w]));
-    const exercises = buildExercises('de-a1-3', words);
+    const exercises = buildExercises('de-a1-3', words, sentencesOf('de-a1-3'));
+    expect(new Set(exercises.map((e) => e.type))).toEqual(new Set(['multiple-choice', 'translate', 'write', 'order']));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Start exercises' }));
     for (const [index, exercise] of exercises.entries()) {
-      const word = byId.get(exercise.answer)!;
-      const text = exercise.type === 'multiple-choice' ? word.translations.ar : isolateLtr(word.term);
-      await fireEvent.press(await screen.findByRole('button', { name: `Option: ${text}` }));
+      await answerExercise(exercise, { words, correct: true });
       await act(async () => {
         await fireEvent.press(screen.getByRole('button', { name: index === exercises.length - 1 ? 'Finish' : 'Next' }));
       });
     }
 
     expect(await screen.findByText('Well done! Lesson complete')).toBeTruthy();
-    expect(screen.getByText('You got 12 of 12 right')).toBeTruthy();
+    expect(screen.getByText(`You got ${exercises.length} of ${exercises.length} right`)).toBeTruthy();
     const progress = await getRepositories().progress.get('', 'de');
     expect(progress?.completedLessonIds).toContain('de-a1-3');
     expect(useLearningStore.getState().progressVersion).toBe(1);
@@ -104,13 +108,11 @@ describe('Lesson screen', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Start exercises' }));
 
     const words = vocabulary.filter((w) => w.lessonId === 'de-a1-3');
-    const byId = new Map(words.map((w) => [w.id, w]));
-    for (const [index, exercise] of buildExercises('de-a1-3', words).entries()) {
-      const word = byId.get(exercise.answer)!;
-      const text = exercise.type === 'multiple-choice' ? word.translations.ar : isolateLtr(word.term);
-      await fireEvent.press(await screen.findByRole('button', { name: `Option: ${text}` }));
+    const exercises = buildExercises('de-a1-3', words, sentencesOf('de-a1-3'));
+    for (const [index, exercise] of exercises.entries()) {
+      await answerExercise(exercise, { words, correct: true });
       await act(async () => {
-        await fireEvent.press(screen.getByRole('button', { name: index === 11 ? 'Finish' : 'Next' }));
+        await fireEvent.press(screen.getByRole('button', { name: index === exercises.length - 1 ? 'Finish' : 'Next' }));
       });
     }
 
@@ -127,27 +129,24 @@ describe('Lesson screen', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Start exercises' }));
 
     const words = vocabulary.filter((w) => w.lessonId === 'de-a1-3');
-    const byId = new Map(words.map((w) => [w.id, w]));
-    const exercises = buildExercises('de-a1-3', words);
-    // Wrong on every question: pick the first option that is not the answer.
+    const exercises = buildExercises('de-a1-3', words, sentencesOf('de-a1-3'));
+    // Wrong on every question, whatever its type.
     for (const [index, exercise] of exercises.entries()) {
-      const word = byId.get(exercise.options.find((id) => id !== exercise.answer)!)!;
-      const text = exercise.type === 'multiple-choice' ? word.translations.ar : isolateLtr(word.term);
-      await fireEvent.press(await screen.findByRole('button', { name: `Option: ${text}` }));
+      await answerExercise(exercise, { words, correct: false });
       await act(async () => {
         await fireEvent.press(screen.getByRole('button', { name: index === exercises.length - 1 ? 'Finish' : 'Next' }));
       });
     }
 
     expect(await screen.findByText('Not passed yet')).toBeTruthy();
-    expect(screen.getByText('You got 0 of 12 right')).toBeTruthy();
+    expect(screen.getByText(`You got 0 of ${exercises.length} right`)).toBeTruthy();
     expect(screen.getByText('You need 70% correct answers to complete the lesson. Give it another go.')).toBeTruthy();
     expect(screen.getByText('You earned 0 XP')).toBeTruthy();
     const progress = await getRepositories().progress.get('', 'de');
     expect(progress?.completedLessonIds).not.toContain('de-a1-3');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Retry the lesson' }));
-    expect(await screen.findByText('Question 1 of 12')).toBeTruthy();
+    expect(await screen.findByText(`Question 1 of ${QUIZ_LENGTH}`)).toBeTruthy();
   }, SLOW_TEST_TIMEOUT);
 
   it('asks before leaving an unfinished quiz, and leaves only when confirmed', async () => {
@@ -158,14 +157,14 @@ describe('Lesson screen', () => {
     await renderRouter({ _layout: () => <Stack />, ...routes }, { initialUrl: '/learn' });
     await fireEvent.press(await screen.findByRole('button', { name: 'Numbers, Not started' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Start exercises' }));
-    expect(await screen.findByText('Question 1 of 12')).toBeTruthy();
+    expect(await screen.findByText(`Question 1 of ${QUIZ_LENGTH}`)).toBeTruthy();
 
     await act(() => router.back());
     expect(alert).toHaveBeenCalledWith('Leave the quiz?', expect.any(String), expect.any(Array));
-    expect(screen.getByText('Question 1 of 12')).toBeTruthy(); // still on the quiz
+    expect(screen.getByText(`Question 1 of ${QUIZ_LENGTH}`)).toBeTruthy(); // still on the quiz
 
     await act(() => buttons[0]!.find((b) => b.text === 'Keep going')?.onPress?.());
-    expect(screen.getByText('Question 1 of 12')).toBeTruthy();
+    expect(screen.getByText(`Question 1 of ${QUIZ_LENGTH}`)).toBeTruthy();
 
     await act(() => router.back());
     await act(async () => buttons[1]!.find((b) => b.text === 'Leave')!.onPress!());

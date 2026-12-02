@@ -1,5 +1,6 @@
 import { languages } from '@/mocks/languages';
 import { lessons } from '@/mocks/lessons';
+import { sentences } from '@/mocks/sentences';
 import { vocabulary } from '@/mocks/vocabulary';
 
 import { buildExercises } from './exercises';
@@ -12,7 +13,8 @@ describe('validateLessonContent against the whole bundled course', () => {
   it.each(targets)('%s: every lesson bundle is consistent', (code) => {
     for (const lesson of lessons.filter((l) => l.targetLanguage === code)) {
       const words = vocabulary.filter((w) => w.lessonId === lesson.id);
-      const issues = validateLessonContent(lesson, words, buildExercises(lesson.id, words));
+      const own = sentences.filter((s) => s.lessonId === lesson.id);
+      const issues = validateLessonContent(lesson, words, buildExercises(lesson.id, words, own), own);
       expect(issues).toEqual([]);
     }
   });
@@ -53,5 +55,42 @@ describe('validateLessonContent rejects malformed bundles', () => {
     const broken = { ...lesson, title: { ar: 'فقط عربي' } } as unknown as Lesson;
     const issues = validateLessonContent(broken, words, exercises);
     expect(issues.some((i) => i.path.includes('title') && i.message.includes('"en"'))).toBe(true);
+  });
+});
+
+describe('validateLessonContent checks write and order exercises', () => {
+  const lesson = lessons.find((l) => l.id === 'de-a1-1')!;
+  const words = vocabulary.filter((w) => w.lessonId === 'de-a1-1');
+  const own = sentences.filter((s) => s.lessonId === 'de-a1-1');
+  const exercises = buildExercises('de-a1-1', words, own);
+  const order = exercises.find((e) => e.type === 'order')!;
+  const write = exercises.find((e) => e.type === 'write')!;
+
+  it('flags tiles that are not the words of the sentence', () => {
+    const bad = { ...order, tiles: [...order.tiles!.slice(1), 'extra'] };
+    expect(validateLessonContent(lesson, words, [bad], own)).toEqual([
+      { path: `exercise ${order.id}`, message: 'tiles are not the words of the sentence' },
+    ]);
+  });
+
+  it('flags an order exercise about an unknown sentence and a write exercise about an unknown word', () => {
+    expect(validateLessonContent(lesson, words, [order], [])).toContainEqual({
+      path: `exercise ${order.id}`,
+      message: `subjectId "${order.subjectId}" is not a sentence of this lesson`,
+    });
+    expect(validateLessonContent(lesson, words, [{ ...write, subjectId: 'nope', answer: 'nope' }], own)).toContainEqual({
+      path: `exercise ${write.id}`,
+      message: 'subjectId "nope" is not a word of this lesson',
+    });
+  });
+
+  it('flags a sentence of another lesson or language and an empty meaning', () => {
+    const stray = { ...own[0]!, lessonId: 'de-a1-2', targetLanguage: 'fr' as const, translations: { ar: '' } };
+    const paths = validateLessonContent(lesson, words, [], [stray]).map((issue) => issue.message);
+    expect(paths).toEqual([
+      'lessonId is "de-a1-2", not "de-a1-1"',
+      'targetLanguage "fr" does not match the lesson language "de"',
+      'empty meaning',
+    ]);
   });
 });

@@ -72,12 +72,13 @@ export default function LessonScreen() {
 
   const data = useAsyncData(async () => {
     const repos = getRepositories();
-    const [lesson, words, exercises] = await Promise.all([
+    const [lesson, words, sentences, exercises] = await Promise.all([
       repos.lessons.getById(id),
       repos.lessons.getVocabulary(id),
+      repos.lessons.getSentences(id),
       repos.lessons.getExercises(id),
     ]);
-    return { lesson, words, exercises };
+    return { lesson, words, sentences, exercises };
   }, [id]);
   // Listening practice needs a voice for the lesson's language (hidden when the device has none).
   const canListen = useSpeechSupport(data.status === 'success' ? (data.data.lesson?.targetLanguage ?? null) : null);
@@ -97,7 +98,7 @@ export default function LessonScreen() {
     );
   }
 
-  const { lesson, words, exercises } = data.data;
+  const { lesson, words, sentences, exercises } = data.data;
   if (!lesson) {
     return (
       <Screen edges={['bottom']}>
@@ -159,7 +160,7 @@ export default function LessonScreen() {
   if (step === 'quiz') {
     return (
       <Screen edges={['bottom']}>
-        <LessonQuiz key={quizRun} exercises={exercises} words={words} source={source} onFinish={finish} />
+        <LessonQuiz key={quizRun} exercises={exercises} words={words} sentences={sentences} source={source} onFinish={finish} />
         {saveFailed && result ? (
           <View style={{ gap: spacing.sm }} accessibilityLiveRegion="polite">
             <Text color="error">{t('lesson.saveFailed')}</Text>

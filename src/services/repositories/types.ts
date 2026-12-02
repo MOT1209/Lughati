@@ -13,6 +13,7 @@ import type {
   LevelId,
   Progress,
   ReviewOutcome,
+  Sentence,
   Streak,
   Vocabulary,
   VocabularyReviewState,
@@ -36,6 +37,8 @@ export interface LessonRepository {
   getByLanguage(language: LanguageCode): Promise<Lesson[]>;
   getById(id: string): Promise<Lesson | null>;
   getVocabulary(lessonId: string): Promise<Vocabulary[]>;
+  /** The lesson's example sentences (used by its 'order' exercises). */
+  getSentences(lessonId: string): Promise<Sentence[]>;
   getExercises(lessonId: string): Promise<Exercise[]>;
 }
 
