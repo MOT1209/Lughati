@@ -191,7 +191,17 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     saveRecommendation: async (_u, kind, _l, content) => void s.recs.push({ kind, content }),
     cacheGet: async (k) => s.cache.get(k) ?? null,
     cachePut: async (k, _c, content) => void s.cache.set(k, content),
-    upsertModel: async (p: AdminModelPatch, verifiedAt) => { const m = s.models.get(p.id) ?? model(p.id, { enabled: false, verifiedAt: null, pricingTier: 'unknown' }); s.models.set(p.id, { ...m, ...(p.pricingTier ? { pricingTier: p.pricingTier } : {}), ...(p.enabled !== undefined ? { enabled: p.enabled } : {}), ...(verifiedAt ? { verifiedAt } : {}) }); },
+    upsertModel: async (p: AdminModelPatch, verifiedAt) => {
+      const m = s.models.get(p.id) ?? model(p.id, { enabled: false, verifiedAt: null, pricingTier: 'unknown', modelId: p.id });
+      s.models.set(p.id, {
+        ...m,
+        ...(p.provider !== undefined ? { provider: p.provider } : {}),
+        ...(p.modelId !== undefined ? { modelId: p.modelId } : {}),
+        ...(p.pricingTier ? { pricingTier: p.pricingTier } : {}),
+        ...(p.enabled !== undefined ? { enabled: p.enabled } : {}),
+        ...(verifiedAt ? { verifiedAt } : p.verified === false ? { verifiedAt: null } : {}),
+      });
+    },
     setRoute: async (p: AdminRoutePatch) => void s.routes.set(p.task, { ...s.routes.get(p.task)!, ...p } as TaskRoute),
     usageOverview: async () => ({ totalUsers: 3, activeUsers7d: 2, requests24h: s.logs.length, requests7d: s.logs.length, byStatus24h: {}, byModel7d: {}, byFeature7d: {}, truncated: false, daily30d: [], errorRate7d: 0, inputTokens7d: 0, outputTokens7d: 0, generatedAt: NOW.toISOString() }),
     modelStats: async () => ({ a: { requests: 2, failures: 1, avgDurationMs: 300 } }),
@@ -208,8 +218,17 @@ function fakeStore(models: RegistryModel[], routes: Partial<Record<Feature, Part
     listPromptExtras: async () => [...s.prompts.entries()].map(([feature, text]) => ({ feature, text, updatedAt: NOW.toISOString() })),
     setPromptExtra: async (f, text) => void (text === null ? s.prompts.delete(f) : s.prompts.set(f, text)),
     listProviders: async () => [...s.providers.values()].map((p) => ({ ...p, hasKey: s.keys.has(p.id), keyHint: s.keys.get(p.id)?.slice(-4) ?? null })),
-    getProviderKey: async (id) => s.keys.get(id) ?? null,
-    upsertProvider: async (p) => void s.providers.set(p.id, { ...(s.providers.get(p.id) ?? { id: p.id, name: '', baseUrl: '', modelsUrl: null, hasKey: false, keyHint: null, enabled: true, timeoutMs: null, notes: null }), ...p } as ProviderRecord),
+    // Like the SQL function: the key only for the provider's current URLs.
+    getProviderKey: async (id, baseUrl, modelsUrl) => {
+      const p = s.providers.get(id);
+      return p && p.baseUrl === baseUrl && p.modelsUrl === modelsUrl ? (s.keys.get(id) ?? null) : null;
+    },
+    // Like the SQL trigger: a new URL deletes the key.
+    upsertProvider: async (p) => {
+      const before = s.providers.get(p.id);
+      if (before && ((p.baseUrl !== undefined && p.baseUrl !== before.baseUrl) || (p.modelsUrl !== undefined && p.modelsUrl !== before.modelsUrl))) s.keys.delete(p.id);
+      s.providers.set(p.id, { ...(before ?? { id: p.id, name: '', baseUrl: '', modelsUrl: null, hasKey: false, keyHint: null, enabled: true, timeoutMs: null, notes: null }), ...p } as ProviderRecord);
+    },
     setProviderKey: async (id, key) => void s.keys.set(id, key),
     deleteProvider: async (id) => void (s.providers.delete(id), s.keys.delete(id)),
     listFeatureSettings: async () => [...s.features.values()],
@@ -719,6 +738,26 @@ describe('gateway: models run on their own provider', () => {
     const { d } = deps(store, () => ({ content: 'ok' }), { env: { ...env, apiKey: null, baseUrl: null } });
     expect((await handleRequest({ body: tutorBody(), caller }, d)).status).toBe(200);
   });
+  it('finalizes the reservation and still tries the other model when a key lookup fails', async () => {
+    const { s, store } = fakeStore([model('a', { provider: 'groq' }), model('b')]);
+    s.providers.set('groq', groq());
+    s.keys.set('groq', 'gsk-secret-key-1234');
+    store.getProviderKey = async () => {
+      throw new Error('db_error');
+    };
+    const { d, calls } = deps(store, () => ({ content: 'fallback answer' }));
+    expect(await handleRequest({ body: tutorBody(), caller }, d)).toMatchObject({ status: 200, body: { text: 'fallback answer' } });
+    expect(calls).toEqual(['b-remote']);
+    expect(s.logs.at(-1)).toMatchObject({ status: 'ok' });
+  });
+  it('never leaves the reservation open when the setup itself fails', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    store.getPromptExtra = async () => {
+      throw new Error('db_error');
+    };
+    await expect(handleRequest({ body: tutorBody(), caller }, deps(store, () => ({ content: 'x' })).d)).rejects.toThrow('db_error');
+    expect(s.logs.at(-1)).toMatchObject({ status: 'error', code: 'internal' });
+  });
   it('reports "not configured" when no provider has a key and no secrets are set', async () => {
     const { s, store } = fakeStore([model('a', { provider: 'groq' })]);
     s.providers.set('groq', groq());
@@ -792,6 +831,75 @@ describe('admin: providers', () => {
     expect(await handleRequest({ body: { admin: 'models.upsert', model: { id: 'llama', provider: 'groq', modelId: 'llama-3' } }, caller: ADMIN }, d)).toMatchObject({ status: 400, body: { error: 'unknown_provider' } });
     s.providers.set('groq', groq());
     expect((await handleRequest({ body: { admin: 'models.upsert', model: { id: 'llama', provider: 'groq', modelId: 'llama-3' } }, caller: ADMIN }, d)).status).toBe(200);
+    expect(s.models.get('llama')).toMatchObject({ provider: 'groq', modelId: 'llama-3' });
+  });
+  it.each([
+    ['provider', { provider: 'groq' }],
+    ['remote model id', { modelId: 'other-remote' }],
+    ['price tier', { pricingTier: 'paid' }],
+  ])('switches a verified model off when its %s changes without a fresh verification', async (_n, change) => {
+    const { s, store } = fakeStore([model('a')]);
+    s.providers.set('groq', groq());
+    const d = deps(store, () => ({})).d;
+    const res = await handleRequest({ body: { admin: 'models.upsert', model: { id: 'a', ...change } }, caller: ADMIN }, d);
+    expect(res).toEqual({ status: 200, body: { ok: true, needsVerification: true } });
+    expect(s.models.get('a')).toMatchObject({ enabled: false, verifiedAt: null, ...change });
+    // Turning it back on in the same request without verifying is refused.
+    s.models.set('a', model('a'));
+    expect((await handleRequest({ body: { admin: 'models.upsert', model: { id: 'a', ...change, enabled: true } }, caller: ADMIN }, d)).status).toBe(400);
+    // With a fresh verification it stays on.
+    expect(await handleRequest({ body: { admin: 'models.upsert', model: { id: 'a', ...change, verified: true } }, caller: ADMIN }, d)).toEqual({ status: 200, body: { ok: true } });
+    expect(s.models.get('a')).toMatchObject({ enabled: true, ...change });
+  });
+  it('keeps a model on when an edit does not move it', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    const d = deps(store, () => ({})).d;
+    expect(await handleRequest({ body: { admin: 'models.upsert', model: { id: 'a', provider: 'opencode-zen', pricingTier: 'free' } }, caller: ADMIN }, d)).toEqual({ status: 200, body: { ok: true } });
+    expect(s.models.get('a')).toMatchObject({ enabled: true });
+    expect(s.models.get('a')?.verifiedAt).not.toBeNull();
+  });
+  it('never overwrites a registered model from the add form', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    s.providers.set('groq', groq());
+    const d = deps(store, () => ({})).d;
+    const res = await handleRequest({ body: { admin: 'models.upsert', create: true, model: { id: 'a', provider: 'groq', modelId: 'x', pricingTier: 'free' } }, caller: ADMIN }, d);
+    expect(res).toMatchObject({ status: 409, body: { error: 'model_exists' } });
+    expect(s.models.get('a')).toMatchObject({ provider: 'opencode-zen', modelId: 'a-remote', enabled: true });
+    expect((await handleRequest({ body: { admin: 'models.upsert', create: true, model: { id: 'new-one', provider: 'groq', modelId: 'x', pricingTier: 'free' } }, caller: ADMIN }, d)).status).toBe(200);
+  });
+  it('deletes the key when a provider URL changes, so it never goes to the new address', async () => {
+    const { s, store } = fakeStore([model('a')]);
+    s.providers.set('groq', groq());
+    s.keys.set('groq', 'gsk-secret-key-1234');
+    const { d, fetchFn } = deps(store, () => ({}));
+    expect((await handleRequest({ body: { admin: 'providers.upsert', provider: { id: 'groq', name: 'Renamed' } }, caller: ADMIN }, d)).status).toBe(200);
+    expect(s.keys.has('groq')).toBe(true);
+    expect((await handleRequest({ body: { admin: 'providers.upsert', provider: { id: 'groq', baseUrl: 'https://other.example/v1' } }, caller: ADMIN }, d)).status).toBe(200);
+    expect(s.keys.has('groq')).toBe(false);
+    expect(await handleRequest({ body: { admin: 'providers.test', id: 'groq' }, caller: ADMIN }, d)).toMatchObject({ status: 400, body: { error: 'provider_not_configured' } });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+  it('never follows a redirect from a provider', async () => {
+    const { s, store } = fakeStore([model('a', { provider: 'groq' })], { tutor: { fallbackModel: null } });
+    s.providers.set('groq', groq());
+    s.keys.set('groq', 'gsk-secret-key-1234');
+    const { d, fetchFn } = deps(store, () => ({ content: 'ok' }));
+    await handleRequest({ body: tutorBody(), caller }, d);
+    await handleRequest({ body: { admin: 'providers.test', id: 'groq' }, caller: ADMIN }, d);
+    const inits = (fetchFn.mock.calls as unknown as FetchCall[]).map(([, init]) => (init as unknown as { redirect?: string }).redirect);
+    expect(inits).toEqual(['error', 'error']);
+  });
+  it('lets the legacy provider row go even while models use it (they fall back to the secrets)', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')]);
+    s.providers.set('opencode-zen', groq({ id: 'opencode-zen', hasKey: false }));
+    const { d, calls } = deps(store, () => ({ content: 'via secrets' }));
+    // A keyless row does not cut the legacy models off.
+    expect(await handleRequest({ body: tutorBody(), caller }, d)).toMatchObject({ status: 200, body: { text: 'via secrets' } });
+    expect(calls).toEqual(['a-remote']);
+    expect((await handleRequest({ body: { admin: 'providers.delete', id: 'opencode-zen' }, caller: ADMIN }, d)).status).toBe(200);
+    // Switching the row off does.
+    s.providers.set('opencode-zen', groq({ id: 'opencode-zen', hasKey: false, enabled: false }));
+    expect(await handleRequest({ body: tutorBody(), caller }, d)).toMatchObject({ status: 503, body: { error: 'ai_not_configured' } });
   });
   it('keeps every provider action admin-only', async () => {
     const { store } = fakeStore([model('a')]);

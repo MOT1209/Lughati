@@ -171,7 +171,7 @@ export interface Store {
   /** Providers without their keys; hasKey/keyHint tell whether one is stored. */
   listProviders(): Promise<ProviderRecord[]>;
   /** The decrypted key (Vault), for provider calls only. Never returned by an admin action. */
-  getProviderKey(id: string): Promise<string | null>;
+  getProviderKey(id: string, baseUrl: string, modelsUrl: string | null): Promise<string | null>;
   upsertProvider(patch: AdminProviderPatch): Promise<void>;
   setProviderKey(id: string, key: string): Promise<void>;
   deleteProvider(id: string): Promise<void>;

@@ -47,14 +47,34 @@ begin
   update public.ai_providers set key_secret_id = v_id, key_hint = right(p_key, 4) where id = p_provider;
 end $$;
 
--- The decrypted key, for the gateway's provider calls only.
-create function public.ai_provider_key(p_provider text) returns text
+-- The decrypted key, for the gateway's provider calls only. The caller passes the URLs it is about to
+-- call, and the key is returned only while they are still the provider's URLs: a key never goes to an
+-- address other than the one it was entered for, even if the row changed after the gateway read it.
+create function public.ai_provider_key(p_provider text, p_base_url text, p_models_url text) returns text
 language sql stable security definer set search_path = '' as $$
   select ds.decrypted_secret
   from public.ai_providers p
   join vault.decrypted_secrets ds on ds.id = p.key_secret_id
-  where p.id = p_provider;
+  where p.id = p_provider and p.base_url = p_base_url and p.models_url is not distinct from p_models_url;
 $$;
+
+-- A key belongs to the address it was entered for: changing a provider's URL deletes its key, so the
+-- administrator has to enter a key again for the new address (a renamed or paused provider keeps it).
+create function public.ai_providers_forget_key_on_url_change() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.key_secret_id is not null
+     and (new.base_url is distinct from old.base_url or new.models_url is distinct from old.models_url) then
+    delete from vault.secrets where id = old.key_secret_id;
+    new.key_secret_id := null;
+    new.key_hint := null;
+  end if;
+  return new;
+end $$;
+revoke execute on function public.ai_providers_forget_key_on_url_change() from public, anon, authenticated;
+grant execute on function public.ai_providers_forget_key_on_url_change() to service_role;
+create trigger forget_key_on_url_change before update of base_url, models_url on public.ai_providers
+  for each row execute function public.ai_providers_forget_key_on_url_change();
 
 -- Deletes a provider together with its Vault secret (the gateway refuses while models still use it).
 create function public.ai_provider_delete(p_provider text) returns void
@@ -70,10 +90,10 @@ begin
 end $$;
 
 revoke execute on function public.ai_provider_set_key(text, text) from public, anon, authenticated;
-revoke execute on function public.ai_provider_key(text) from public, anon, authenticated;
+revoke execute on function public.ai_provider_key(text, text, text) from public, anon, authenticated;
 revoke execute on function public.ai_provider_delete(text) from public, anon, authenticated;
 grant execute on function public.ai_provider_set_key(text, text) to service_role;
-grant execute on function public.ai_provider_key(text) to service_role;
+grant execute on function public.ai_provider_key(text, text, text) to service_role;
 grant execute on function public.ai_provider_delete(text) to service_role;
 
 -- 2. Per-feature switches: a feature that is off answers "turned off by the administrator" without

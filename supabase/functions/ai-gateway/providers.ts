@@ -9,7 +9,8 @@ export interface EnvProvider {
 }
 
 export interface KeySource {
-  getProviderKey(id: string): Promise<string | null>;
+  /** The key, only while the provider's URLs are still these (a key never follows a changed URL). */
+  getProviderKey(id: string, baseUrl: string, modelsUrl: string | null): Promise<string | null>;
 }
 
 /**
@@ -25,21 +26,25 @@ export async function providerConfigFor(
   timeoutMs: number,
 ): Promise<ProviderConfig | null> {
   const row = providers.find((p) => p.id === id);
-  if (row) {
+  const envFallback = id === LEGACY_PROVIDER && env.apiKey && env.baseUrl;
+  if (row && !(envFallback && row.enabled && !row.hasKey)) {
     if (!row.enabled || !row.hasKey) return null;
-    const apiKey = await keys.getProviderKey(id);
+    const apiKey = await keys.getProviderKey(id, row.baseUrl, row.modelsUrl);
     if (!apiKey) return null;
     return { baseUrl: row.baseUrl, modelsUrl: row.modelsUrl, apiKey, timeoutMs: row.timeoutMs ?? timeoutMs };
   }
-  if (id === LEGACY_PROVIDER && env.apiKey && env.baseUrl) {
-    return { baseUrl: env.baseUrl, modelsUrl: env.modelsUrl ?? null, apiKey: env.apiKey, timeoutMs };
+  // The legacy id runs on the function secrets until its row has a key of its own (a row saved
+  // without a key, or whose key was cleared, does not cut those models off; switching it off does).
+  if (envFallback) {
+    return { baseUrl: env.baseUrl!, modelsUrl: env.modelsUrl ?? null, apiKey: env.apiKey!, timeoutMs: row?.timeoutMs ?? timeoutMs };
   }
   return null;
 }
 
 /** Whether any provider could serve a request at all (an enabled one with a key, or the legacy secrets). */
 export function anyProviderConfigured(providers: ProviderRecord[], env: EnvProvider): boolean {
-  return providers.some((p) => p.enabled && p.hasKey) || !!(env.apiKey && env.baseUrl);
+  const legacyOff = providers.some((p) => p.id === LEGACY_PROVIDER && !p.enabled);
+  return providers.some((p) => p.enabled && p.hasKey) || (!legacyOff && !!(env.apiKey && env.baseUrl));
 }
 
 export interface Limits {

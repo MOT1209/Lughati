@@ -26,7 +26,7 @@ export interface ChatResult {
   outputTokens: number;
 }
 
-type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{
+type FetchFn = (url: string, init: { method: string; redirect: 'error'; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{
   ok: boolean;
   status: number;
   json(): Promise<unknown>;
@@ -50,6 +50,8 @@ export async function chat(
   try {
     const res = await fetchFn(`${cfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
+      // A redirect is never followed: the key must not travel to an address nobody approved.
+      redirect: 'error',
       signal: controller.signal,
       headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: modelId, messages, max_tokens: maxTokens, temperature, stream: false }),

@@ -146,6 +146,9 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   const finish = (status: 'ok' | 'error' | 'unavailable' | 'invalid', model: RegistryModel | null, inT: number, outT: number, code?: string, detail?: string) =>
     store.finalizeLog(logId, { status, modelId: model?.id, pricingTier: model?.pricingTier, inputTokens: inT, outputTokens: outT, durationMs: now().getTime() - started, errorCode: code, errorDetail: detail });
 
+  // From here on every path finalizes the reserved row, including a failure while setting up the
+  // providers (a Vault lookup), so a failed request never keeps counting against the learner's limit.
+  try {
   if (!route) {
     await finish('unavailable', null, 0, 0, 'no_route');
     return fail(503, 'ai_unavailable');
@@ -155,7 +158,9 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   for (const id of [route.primaryModel, route.fallbackModel]) {
     const m = models.find((x) => x.id === id);
     if (!m || configs.has(m.provider)) continue;
-    const cfg = await providerConfigFor(m.provider, providers, store, env, limits.timeoutMs);
+    // A provider whose key cannot be read right now is skipped like one without a key, so a broken
+    // fallback never stops the primary from being tried.
+    const cfg = await providerConfigFor(m.provider, providers, store, env, limits.timeoutMs).catch(() => null);
     if (cfg) configs.set(m.provider, cfg);
   }
   const reachable = models.filter((m) => configs.has(m.provider));
@@ -229,8 +234,7 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   }
   };
 
-  try {
-    return await runFeature();
+  return await runFeature();
   } catch (error) {
     // Never leave the log row 'reserved' when something unexpected fails mid-request.
     await finish('error', null, 0, 0, 'internal', 'unexpected server error').catch(() => undefined);
@@ -377,16 +381,31 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
       if (patch.provider !== undefined && patch.provider !== LEGACY_PROVIDER && !(await store.listProviders()).some((p) => p.id === patch.provider)) {
         return fail(400, 'unknown_provider');
       }
+      const existing = (await store.listModels()).find((m) => m.id === patch.id);
+      // The add form only creates: it never overwrites a model that is already registered.
+      if (body.create === true && existing) return fail(409, 'model_exists');
+      const verifiedNow = patch.verified === true;
+      // A verification covers one model at one provider at one price. Moving the model to another
+      // provider or remote model, or changing its price tier, needs a fresh verification: without one
+      // the model is switched off and its verification is withdrawn.
+      const rebound =
+        !!existing &&
+        ((patch.provider !== undefined && patch.provider !== existing.provider) ||
+          (patch.modelId !== undefined && patch.modelId !== existing.modelId) ||
+          (patch.pricingTier !== undefined && patch.pricingTier !== existing.pricingTier));
+      if (rebound && !verifiedNow) {
+        if (patch.enabled === true) return fail(400, 'cannot_enable_unverified');
+        patch.verified = false;
+        if (existing.enabled) patch.enabled = false;
+      }
       // Enabling requires a known price tier and an explicit verification.
       const enabling = patch.enabled === true;
-      const existing = (await store.listModels()).find((m) => m.id === patch.id);
       const tier = patch.pricingTier ?? existing?.pricingTier ?? 'unknown';
-      const verifiedNow = patch.verified === true;
       if (enabling && (tier === 'unknown' || (!verifiedNow && !existing?.verifiedAt))) return fail(400, 'cannot_enable_unverified');
       await store.upsertModel(patch, verifiedNow ? deps.now().toISOString() : null);
       const { id: _id, ...changes } = patch;
-      await audit('models.upsert', patch.id, existing ? { enabled: existing.enabled, pricingTier: existing.pricingTier, verifiedAt: existing.verifiedAt } : null, changes);
-      return reply(200, { ok: true });
+      await audit('models.upsert', patch.id, existing ? { enabled: existing.enabled, pricingTier: existing.pricingTier, verifiedAt: existing.verifiedAt, provider: existing.provider, modelId: existing.modelId } : null, changes);
+      return reply(200, { ok: true, ...(rebound && !verifiedNow ? { needsVerification: true } : {}) });
     }
     case 'routing.set': {
       const patch = parseRoutePatch(body.route);
@@ -492,8 +511,9 @@ async function handleAdmin(body: Record<string, unknown>, caller: Caller, deps: 
       if (!id) return fail(400, 'invalid_request');
       const existing = (await store.listProviders()).find((p) => p.id === id);
       if (!existing) return fail(404, 'unknown_provider');
+      // Models on the legacy id fall back to the function secrets, so its row can always be removed.
       const using = (await store.listModels()).filter((m) => m.provider === id).map((m) => m.id);
-      if (using.length > 0) return fail(400, 'provider_in_use', { models: using });
+      if (using.length > 0 && id !== LEGACY_PROVIDER) return fail(400, 'provider_in_use', { models: using });
       await store.deleteProvider(id);
       await audit('providers.delete', id, { name: existing.name, baseUrl: existing.baseUrl }, null);
       return reply(200, { ok: true });
@@ -666,7 +686,7 @@ async function listProviderModels(deps: Deps, cfg: ProviderConfig): Promise<Set<
   const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
   try {
     const url = cfg.modelsUrl || `${cfg.baseUrl.replace(/\/+$/, '')}/models`;
-    const res = await deps.fetch(url, { method: 'GET', headers: { Authorization: `Bearer ${cfg.apiKey}` }, body: '', signal: controller.signal });
+    const res = await deps.fetch(url, { method: 'GET', redirect: 'error', headers: { Authorization: `Bearer ${cfg.apiKey}` }, body: '', signal: controller.signal });
     if (!res.ok) return null;
     const data = (await res.json()) as { data?: { id?: unknown }[] };
     return new Set((data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string'));

@@ -152,6 +152,7 @@
     if (code === 'cannot_ban_admin') return 'لا يمكن إيقاف حساب مشرف من اللوحة.';
     if (code === 'same_primary_fallback') return 'لا يجوز أن يكون النموذج الاحتياطي هو النموذج الأساسي نفسه.';
     if (code === 'unknown_provider') return 'هذا المزوّد غير موجود. أضفه أولاً من «المزوّدون».';
+    if (code === 'model_exists') return 'يوجد نموذج بهذا المعرّف. عدّله من بطاقته في القائمة.';
     if (code === 'provider_in_use') return 'لا يمكن حذف مزوّد ما زالت نماذج تستخدمه. انقل نماذجه أو احذفها أولاً.';
     if (code === 'provider_not_configured') return 'المزوّد معطّل أو بلا مفتاح.';
     if (code === 'provider_unreachable') return 'تعذّر الوصول إلى المزوّد: تحقق من العنوان والمفتاح.';
@@ -399,8 +400,10 @@
     var providerSel = select((state.providerIds || [m.provider]).concat(state.providerIds && state.providerIds.indexOf(m.provider) < 0 ? [m.provider] : []).map(function (id) { return [id, id]; }), m.provider);
     providerSel.setAttribute('aria-label', 'مزوّد ' + m.id);
     providerSel.addEventListener('change', function () {
-      if (!window.confirm('نقل «' + m.id + '» إلى المزوّد «' + providerSel.value + '»؟ تأكد أن اسم النموذج نفسه موجود لديه.')) { providerSel.value = m.provider; return; }
-      act(function () { return admin({ admin: 'models.upsert', model: { id: m.id, provider: providerSel.value } }); }, 'نُقل النموذج.');
+      // The gateway withdraws the verification (and switches the model off): a free model at one
+      // provider is not necessarily free, or even the same model, at another.
+      if (!window.confirm('نقل «' + m.id + '» إلى المزوّد «' + providerSel.value + '»؟ تأكد أن اسم النموذج نفسه موجود لديه. سيُعطَّل النموذج ويلزم توثيقه من جديد قبل تفعيله.')) { providerSel.value = m.provider; return; }
+      act(function () { return admin({ admin: 'models.upsert', model: { id: m.id, provider: providerSel.value } }); }, 'نُقل النموذج. وثّقه من جديد ثم فعّله.');
     });
     actions.appendChild(providerSel);
     return card(
@@ -438,7 +441,8 @@
         var mid = id.value.trim().toLowerCase();
         if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(mid)) { toast('المعرّف: حروف إنجليزية صغيرة وأرقام و . _ - فقط.', 'err'); return; }
         var r = remote.value.trim() || mid;
-        act(function () { return admin({ admin: 'models.upsert', model: { id: mid, provider: provider.value, modelId: r, pricingTier: tier.value } }); }, 'أُضيف النموذج (معطّلاً).');
+        // create: the gateway refuses an id that already exists instead of overwriting that model.
+        act(function () { return admin({ admin: 'models.upsert', create: true, model: { id: mid, provider: provider.value, modelId: r, pricingTier: tier.value } }); }, 'أُضيف النموذج (معطّلاً).');
       }, 'primary'),
     );
   }
@@ -645,7 +649,8 @@
             if (!window.confirm('حذف المزوّد «' + p.name + '» ومفتاحه نهائياً؟')) return;
             act(function () { return admin({ admin: 'providers.delete', id: p.id }); }, 'حُذف المزوّد.');
           }, 'danger');
-          if (p.models > 0) { d.disabled = true; d.title = 'تستخدمه نماذج: انقلها أو احذفها أولاً'; }
+          // The legacy row can always go: its models fall back to the function secrets.
+          if (p.models > 0 && p.id !== LEGACY_PROVIDER) { d.disabled = true; d.title = 'تستخدمه نماذج: انقلها أو احذفها أولاً'; }
           return d;
         })()),
       keyBox,
@@ -689,6 +694,10 @@
       var provider = { id: pid, name: name.value.trim(), baseUrl: baseUrl.value.trim(), modelsUrl: modelsUrl.value.trim() || null, timeoutMs: t ? Number(t) : null, notes: notes.value.trim() || null };
       var k = key ? key.value.trim() : '';
       if (k && (k.length < 8 || /\s/.test(k))) { toast('المفتاح قصير أو فيه مسافات.', 'err'); return; }
+      // A key belongs to its address: the server deletes it when an address changes.
+      var trim = function (u) { return (u || '').replace(/\/+$/, ''); };
+      var moved = editing && p.hasKey && (trim(provider.baseUrl) !== trim(p.baseUrl) || (provider.modelsUrl || null) !== (p.modelsUrl || null));
+      if (moved && !window.confirm('تغيير العنوان يحذف المفتاح المحفوظ لهذا المزوّد، فلن يُرسَل إلى العنوان الجديد. ستحتاج إلى إدخال المفتاح من جديد. متابعة؟')) return;
       if (key) key.value = '';
       act(function () {
         return admin({ admin: 'providers.upsert', provider: provider }).then(function () {

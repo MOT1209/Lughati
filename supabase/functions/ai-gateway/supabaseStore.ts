@@ -288,8 +288,8 @@ export function createSupabaseStore(db: SupabaseClient): Store {
       const rows = must(await db.from('ai_providers').select('id, name, base_url, models_url, key_secret_id, key_hint, enabled, timeout_ms, notes, updated_at').order('id')) as Row[];
       return rows.map(toProvider);
     },
-    async getProviderKey(id) {
-      const key = must(await db.rpc('ai_provider_key', { p_provider: id })) as unknown;
+    async getProviderKey(id, baseUrl, modelsUrl) {
+      const key = must(await db.rpc('ai_provider_key', { p_provider: id, p_base_url: baseUrl, p_models_url: modelsUrl })) as unknown;
       return typeof key === 'string' && key.length > 0 ? key : null;
     },
     async upsertProvider(p: AdminProviderPatch) {

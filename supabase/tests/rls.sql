@@ -28,6 +28,17 @@ begin
   raise exception 'FAILED (statement was allowed): %', label;
 end $$;
 
+-- Runs a statement and requires that the role was refused permission (not some other error).
+create function pg_temp.must_deny(label text, stmt text) returns void language plpgsql as $$
+begin
+  begin
+    execute stmt;
+  exception when insufficient_privilege then
+    return;
+  end;
+  raise exception 'FAILED (statement was allowed): %', label;
+end $$;
+
 -- Runs a statement and requires that it changed/returned exactly `n` rows.
 create function pg_temp.must_affect(label text, stmt text, n int) returns void language plpgsql as $$
 declare c int;
@@ -225,13 +236,13 @@ select pg_temp.must_fail('users cannot add providers', $s$insert into public.ai_
 select pg_temp.must_fail('users cannot read feature settings', $s$select * from public.ai_feature_settings$s$);
 select pg_temp.must_fail('users cannot switch features', $s$update public.ai_feature_settings set enabled = false$s$);
 select pg_temp.must_fail('users cannot read global AI settings', $s$select * from public.ai_settings$s$);
-select pg_temp.must_fail('users cannot store a provider key', $s$select public.ai_provider_set_key('x', 'secret-key-123')$s$);
-select pg_temp.must_fail('users cannot read a provider key', $s$select public.ai_provider_key('x')$s$);
-select pg_temp.must_fail('users cannot delete a provider', $s$select public.ai_provider_delete('x')$s$);
+select pg_temp.must_deny('users cannot store a provider key', $s$select public.ai_provider_set_key('x', 'secret-key-123')$s$);
+select pg_temp.must_deny('users cannot read a provider key', $s$select public.ai_provider_key('x', 'https://api.example.com/v1', null)$s$);
+select pg_temp.must_deny('users cannot delete a provider', $s$select public.ai_provider_delete('x')$s$);
 reset role;
 set local role anon;
 select pg_temp.must_fail('anon cannot read providers', $s$select * from public.ai_providers$s$);
-select pg_temp.must_fail('anon cannot read a provider key', $s$select public.ai_provider_key('x')$s$);
+select pg_temp.must_deny('anon cannot read a provider key', $s$select public.ai_provider_key('x', 'https://api.example.com/v1', null)$s$);
 reset role;
 select pg_temp.must_fail('a provider URL must be https', $s$insert into public.ai_providers (id, name, base_url) values ('plain', 'Plain', 'http://example.com/v1')$s$);
 select pg_temp.must_fail('the temperature is capped', $s$update public.ai_feature_settings set temperature = 2 where feature = 'tutor'$s$);
@@ -244,9 +255,18 @@ do $$
 declare
   v_id uuid;
 begin
-  if public.ai_provider_key('rls-test') is distinct from 'sk-test-key-0002' then raise exception 'FAILED: provider key round trip'; end if;
-  if (select key_hint from public.ai_providers where id = 'rls-test') <> '0002' then raise exception 'FAILED: key hint'; end if;
+  if public.ai_provider_key('rls-test', 'https://api.example.com/v1', null) is distinct from 'sk-test-key-0002' then raise exception 'FAILED: provider key round trip'; end if;
+  if public.ai_provider_key('rls-test', 'https://elsewhere.example.com/v1', null) is not null then raise exception 'FAILED: a key must not be handed out for another URL'; end if;
+  if (select key_hint from public.ai_providers where id = 'rls-test') is distinct from '0002' then raise exception 'FAILED: key hint'; end if;
   if (select count(*) from vault.secrets where name = 'ai_provider_key:rls-test') <> 1 then raise exception 'FAILED: replacing a key must not add a secret'; end if;
+  select key_secret_id into v_id from public.ai_providers where id = 'rls-test';
+  -- A rename keeps the key; a new URL deletes it (and its Vault secret).
+  update public.ai_providers set name = 'Renamed' where id = 'rls-test';
+  if (select key_secret_id from public.ai_providers where id = 'rls-test') is distinct from v_id then raise exception 'FAILED: a rename must keep the key'; end if;
+  update public.ai_providers set base_url = 'https://elsewhere.example.com/v1' where id = 'rls-test';
+  if (select key_secret_id is not null or key_hint is not null from public.ai_providers where id = 'rls-test') then raise exception 'FAILED: a URL change must clear the key'; end if;
+  if exists (select 1 from vault.secrets where id = v_id) then raise exception 'FAILED: a URL change must delete the old key'; end if;
+  perform public.ai_provider_set_key('rls-test', 'sk-test-key-0003');
   select key_secret_id into v_id from public.ai_providers where id = 'rls-test';
   perform public.ai_provider_delete('rls-test');
   if exists (select 1 from vault.secrets where id = v_id) then raise exception 'FAILED: deleting a provider must delete its key'; end if;
