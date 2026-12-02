@@ -1,3 +1,5 @@
+import { asBoardLesson, type BoardLesson } from '@/features/whiteboard/boardLesson';
+
 import { getAIGateway } from './gateway';
 import {
   AI_LIMITS,
@@ -42,6 +44,13 @@ export async function askTutor(ctx: AIContext, message: string, conversationId?:
   const data = await getAIGateway().call('tutor', ctx, { message: cleanInput(message, AI_LIMITS.message), ...(conversationId ? { conversationId } : {}) });
   if (!isObj(data) || !isStr(data.text)) return bad();
   return { text: data.text, conversationId: isStr(data.conversationId) ? data.conversationId : null, source: data.source === 'cache' ? 'cache' : 'ai' };
+}
+
+/** The tutor explains on the whiteboard: steps to draw and read aloud (one-off, not a conversation). */
+export async function explainOnBoard(ctx: AIContext, message: string): Promise<BoardLesson> {
+  const data = await getAIGateway().call('tutor', ctx, { message: cleanInput(message, AI_LIMITS.message), format: 'board' });
+  const lesson = isObj(data) ? asBoardLesson(data.board) : null;
+  return lesson ?? bad();
 }
 
 export type SpeakingMode = 'beginner' | 'normal' | 'guided';

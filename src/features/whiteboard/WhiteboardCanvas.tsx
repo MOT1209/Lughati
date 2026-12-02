@@ -44,7 +44,8 @@ const SELECT_RADIUS = 14;
 const PAPER = '#FFFFFF';
 const SELECTION = '#2563EB';
 
-function StrokeShape({ stroke }: { stroke: Stroke }) {
+/** One stroke as SVG (also used read-only by the tutor's board lessons). */
+export function StrokeShape({ stroke }: { stroke: Stroke }) {
   const common = { stroke: stroke.color, strokeWidth: stroke.width, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   if (stroke.kind === 'text') {
     const p = stroke.points[0]!;

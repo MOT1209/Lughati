@@ -4,13 +4,14 @@ import { plannerPrompt as plannerPromptFn } from './prompts/learning-planner.pro
 import { pronunciationPrompt } from './prompts/pronunciation.prompt.ts';
 import { quizPrompt } from './prompts/quiz-generator.prompt.ts';
 import { tutorPrompt } from './prompts/tutor.prompt.ts';
+import { boardPrompt } from './prompts/board.prompt.ts';
 import { writingPrompt } from './prompts/writing-coach.prompt.ts';
 import type { BuiltPrompt } from './prompts/common.ts';
 import { chat, isTransient, ProviderError, type ChatMessage, type ProviderConfig } from './provider.ts';
 import { anyProviderConfigured, effectiveLimits, isSafeProviderUrl, PROVIDER_ID, providerConfigFor } from './providers.ts';
 import { MAX_ATTEMPTS, nextHealth, planAttempts } from './registry.ts';
 import { parseEnvelope } from './request.ts';
-import { exerciseHash, parseJsonLoose, validatePlanner, validateSpeaking, validateTips, validateWriting, validateExercises } from './schemas.ts';
+import { exerciseHash, parseJsonLoose, validatePlanner, validateSpeaking, validateTips, validateWriting, validateExercises, validateBoard } from './schemas.ts';
 import type { AdminFeaturePatch, AdminModelPatch, AdminProviderPatch, AdminRoutePatch, Store } from './store.ts';
 import { FEATURES, LEGACY_PROVIDER, LIMITS, type AiSettings, type Feature, type LearnerContext, type RegistryModel } from './types.ts';
 
@@ -104,7 +105,7 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
     }
   }
   let cacheKey: string | null = null;
-  if (payload.feature === 'tutor' && !payload.conversationId && payload.message.length <= 200) {
+  if (payload.feature === 'tutor' && !payload.format && !payload.conversationId && payload.message.length <= 200) {
     cacheKey = await deps.sha256(['tutor', context.learningLanguage, context.explanationLanguage, context.level, norm(payload.message)].join('|'));
     const hit = await store.cacheGet(cacheKey);
     if (hit) {
@@ -180,6 +181,13 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   const runFeature = async (): Promise<Reply> => {
   switch (payload.feature) {
     case 'tutor': {
+      if (payload.format === 'board') {
+        // A board lesson is drawn and spoken once on the device; it is not stored as a conversation or cached.
+        const b = await run(boardPrompt(context, payload.message), true, (t) => validateBoard(parseJsonLoose(t)));
+        if (!b.ok) return unavailable(b);
+        await finish('ok', b.model, b.inputTokens, b.outputTokens);
+        return reply(200, { board: b.value, source: 'ai', model: b.model.id });
+      }
       const g = await run(tutorPrompt(context, payload.message), false, (t) => (t.length > 0 ? t : null));
       if (!g.ok) return unavailable(g);
       conversationId ??= await store.createConversation(caller.id, 'tutor', context, null, payload.message.slice(0, 60));

@@ -32,7 +32,7 @@ export interface PlannerStats {
 }
 
 export type Payload =
-  | { feature: 'tutor'; message: string; conversationId?: string }
+  | { feature: 'tutor'; message: string; conversationId?: string; format?: 'board' }
   | { feature: 'speaking'; message: string; scenario: string; mode: SpeakingMode; conversationId?: string }
   | { feature: 'writing'; text: string }
   | { feature: 'quiz'; topic: string; exerciseType: ExerciseType; count: number }

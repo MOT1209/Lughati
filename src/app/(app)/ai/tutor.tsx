@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,7 @@ interface Turn {
 export default function AiTutor() {
   const { t } = useTranslation();
   const { spacing } = useTheme();
+  const router = useRouter();
   const params = useLocalSearchParams<{ topic?: string }>();
   const [topic, setTopic] = useState(() => (typeof params.topic === 'string' ? params.topic.slice(0, 80) : ''));
   const { context, level } = useAiContext(topic.trim() ? `Topic: ${topic.trim().slice(0, 80)}` : undefined);
@@ -75,6 +76,12 @@ export default function AiTutor() {
             {t('ai.level', { level })} · {t('ai.tutor.hint')}
           </Text>
           <Input label={t('ai.common.topic')} value={topic} onChangeText={setTopic} maxLength={80} />
+          <Button
+            title={t('ai.board.open')}
+            variant="secondary"
+            icon="easel-outline"
+            onPress={() => router.push({ pathname: '/ai/board', params: topic.trim() ? { topic: topic.trim() } : {} })}
+          />
         </View>
       }
       thread={
