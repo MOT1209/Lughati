@@ -45,6 +45,10 @@ export function ReminderSetting() {
 
   if (!service.supported) return null;
 
+  // Always build on the stored value, not this render's copy: a time picked a moment earlier
+  // must not be undone by a toggle that started before it.
+  const latest = () => usePreferencesStore.getState().reminder;
+
   const onToggle = async (on: boolean) => {
     setFailed(false);
     setBusy(true);
@@ -52,13 +56,19 @@ export function ReminderSetting() {
       if (on) {
         const permission = await service.requestPermission();
         setBlocked(permission !== 'granted');
-        if (permission === 'granted') setReminder({ ...reminder, enabled: true });
+        if (permission === 'granted') setReminder({ ...latest(), enabled: true });
       } else {
-        // Cancel first: if it fails, the switch stays on (the reminder still exists) and the
-        // learner can simply try again.
-        await service.cancel();
-        setReminder({ ...reminder, enabled: false });
+        // The intent goes first, so useReminderSchedule can no longer start a schedule; the
+        // cancel then runs after any schedule already in flight (the service keeps the order).
+        setReminder({ ...latest(), enabled: false });
         setBlocked(false);
+        try {
+          await service.cancel();
+        } catch (error) {
+          // The reminder still exists: show the switch on again, so turning it off can be retried.
+          setReminder({ ...latest(), enabled: true });
+          throw error;
+        }
       }
     } catch {
       setFailed(true);
@@ -92,8 +102,11 @@ export function ReminderSetting() {
             accessibilityLabel={t('settings.reminderTime')}
             value={current}
             onChange={(value) => {
+              // Ignored while the switch is being changed, so a time cannot re-enable a reminder
+              // that is being turned off.
+              if (busy) return;
               const [hour, minute] = value.split(':').map(Number);
-              setReminder({ ...reminder, hour: hour!, minute: minute! });
+              setReminder({ ...latest(), hour: hour!, minute: minute! });
             }}
             options={hours.map((hour) => {
               const minute = hour === reminder.hour ? reminder.minute : 0;

@@ -13,6 +13,19 @@ import { useLearningStore } from '@/store/learningStore';
 import type { LanguageCode } from '@/types';
 import { localize } from '@/utils/localize';
 
+/**
+ * One save chain per account and language, shared by every picker instance: a picker that
+ * unmounted (language switched and back) cannot have an older save land after a newer one.
+ */
+const saveChains = new Map<string, Promise<void>>();
+function enqueueSave(key: string, task: () => Promise<void>): void {
+  const next = (saveChains.get(key) ?? Promise.resolve()).then(task, task);
+  saveChains.set(
+    key,
+    next.catch(() => undefined),
+  );
+}
+
 /** The goals offered, in minutes per day. A different saved goal (another device, older data) is shown too. */
 export const DAILY_GOAL_OPTIONS = [5, 10, 15, 20, 30] as const;
 
@@ -37,9 +50,8 @@ function GoalPicker({ userId, target }: { userId: string; target: LanguageCode }
   const notifyProgressChanged = useLearningStore((s) => s.notifyProgressChanged);
   const [chosen, setChosen] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
-  // Saves run one after another; the last confirmed goal is what a failure falls back to, and
-  // only the latest choice may change what is shown.
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  // Saves run one after another (enqueueSave); the last confirmed goal is what a failure falls
+  // back to, and only the latest choice may change what is shown.
   const confirmed = useRef<number | null>(null);
   const latest = useRef(0);
 
@@ -60,7 +72,7 @@ function GoalPicker({ userId, target }: { userId: string; target: LanguageCode }
     const fallback = data.data.goal;
     setChosen(minutes);
     setFailed(false);
-    queue.current = queue.current.then(async () => {
+    enqueueSave(`${userId}:${target}`, async () => {
       try {
         const saved = await getRepositories().plans.setDailyGoal(userId, target, minutes);
         confirmed.current = saved.dailyGoalMinutes;

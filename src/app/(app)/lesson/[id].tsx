@@ -22,6 +22,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useLearningStore } from '@/store/learningStore';
 import type { LessonResult } from '@/types';
 import { newlyUnlocked, type AchievementStatus } from '@/utils/achievements';
+import { withTimeout } from '@/utils/async';
 import { localize } from '@/utils/localize';
 import { isolateTerm, meaningOf } from '@/utils/meaning';
 import { OPTIONS_PER_EXERCISE } from '@/utils/exercises';
@@ -32,23 +33,6 @@ type Step = 'intro' | 'quiz' | 'practice' | 'listening' | 'summary';
 
 /** How long the summary waits for achievement data before showing without it. */
 const CELEBRATION_TIMEOUT_MS = 2000;
-
-/** The value, or null when the promise rejects or takes longer than `ms`. */
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(null);
-      },
-    );
-  });
-}
 
 /** What this run changed beyond the score: shown on the summary, never required for saving. */
 interface Celebration {

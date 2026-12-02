@@ -31,6 +31,11 @@ export function useReminderSchedule(): void {
     void (async () => {
       try {
         if ((await service.getPermission()) !== 'granted' || cancelled) return;
+        // Re-read the stored intent right before scheduling (no await in between). The effect
+        // cleanup normally stops a stale run already; this keeps it safe even if a store change
+        // lands before React has re-rendered.
+        const now = usePreferencesStore.getState().reminder;
+        if (!now.enabled || now.hour !== hour || now.minute !== minute) return;
         await service.scheduleDaily({ hour, minute }, reminderContent(t));
       } catch {
         // Ignored on purpose (see above).

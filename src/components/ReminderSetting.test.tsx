@@ -86,6 +86,27 @@ describe('ReminderSetting', () => {
     expect(screen.getByText('We could not change the reminder. Please try again.')).toBeTruthy();
   });
 
+  it('ignores a time picked while the reminder is being turned off', async () => {
+    const service = new FakeReminderService('granted');
+    let finishCancel!: () => void;
+    service.cancel = () => new Promise<void>((resolve) => (finishCancel = resolve));
+    registerReminderService(service);
+    await act(() => usePreferencesStore.setState({ reminder: { enabled: true, hour: 20, minute: 0 } }));
+    await render(<ReminderSetting />);
+    let turningOff!: Promise<void>;
+    await act(async () => {
+      turningOff = Promise.resolve(fireEvent(toggle(), 'valueChange', false));
+    });
+    // Off is saved first, so the time picker is gone and a late press cannot re-enable it.
+    expect(usePreferencesStore.getState().reminder).toEqual({ enabled: false, hour: 20, minute: 0 });
+    expect(screen.queryByRole('radio', { name: isolateLtr('08:00') })).toBeNull();
+    await act(async () => {
+      finishCancel();
+      await turningOff;
+    });
+    expect(usePreferencesStore.getState().reminder).toEqual({ enabled: false, hour: 20, minute: 0 });
+  });
+
   it('warns when a reminder that is on is no longer allowed by the system', async () => {
     registerReminderService(new FakeReminderService('denied'));
     await act(() => usePreferencesStore.setState({ reminder: { enabled: true, hour: 20, minute: 0 } }));

@@ -69,38 +69,97 @@ describe('DailyGoalSetting', () => {
     expect(screen.getByRole('radio', { name: `${before} min` })).toBeChecked();
   });
 
-  it('falls back to the last saved goal, not an earlier pending choice, when overlapping saves fail', async () => {
+  /** A plans repository whose setDailyGoal calls wait until the test settles them, in call order. */
+  const heldSaves = () => {
     const repos = createMockRepositories();
-    const before = (await repos.plans.get('u1', 'de')).dailyGoalMinutes;
+    const calls: { minutes: number; target: string; resolve: () => Promise<void>; reject: () => void }[] = [];
     registerRepositories({
       ...repos,
       plans: {
         ...repos.plans,
-        setDailyGoal: async () => {
-          throw new Error('disk full');
-        },
+        setDailyGoal: (userId, language, minutes) =>
+          new Promise((resolve, reject) => {
+            calls.push({
+              minutes,
+              target: language,
+              resolve: async () => resolve(await repos.plans.setDailyGoal(userId, language, minutes)),
+              reject: () => reject(new Error('disk full')),
+            });
+          }),
       },
     });
-    await render(<DailyGoalSetting />);
+    return { repos, calls };
+  };
+
+  it('lets only the latest choice decide what is shown when saves overlap', async () => {
+    const { repos, calls } = heldSaves();
+    const before = (await repos.plans.get('u1', 'de')).dailyGoalMinutes;
     const [first, second] = [5, 30].filter((m) => m !== before);
+    await render(<DailyGoalSetting />);
     await act(async () => {
       await fireEvent.press(await screen.findByRole('radio', { name: `${first} min` }));
       await fireEvent.press(screen.getByRole('radio', { name: `${second} min` }));
     });
-    expect(await screen.findByText('We could not save your daily goal.')).toBeTruthy();
+    // Saves run one at a time: the second waits for the first.
+    expect(calls.map((c) => c.minutes)).toEqual([first]);
+    // The first (older) save fails: the latest choice stays shown, no error yet.
+    await act(async () => calls[0]!.reject());
+    expect(calls.map((c) => c.minutes)).toEqual([first, second]);
+    expect(screen.getByRole('radio', { name: `${second} min` })).toBeChecked();
+    expect(screen.queryByText('We could not save your daily goal.')).toBeNull();
+    // The latest save fails too: back to the goal that is really saved.
+    await act(async () => calls[1]!.reject());
+    expect(screen.getByText('We could not save your daily goal.')).toBeTruthy();
     expect(screen.getByRole('radio', { name: `${before} min` })).toBeChecked();
   });
 
-  it("starts from the new language's saved goal when the language changes", async () => {
-    await getRepositories().plans.setDailyGoal('u1', 'fr', 5);
+  it('falls back to a goal an earlier overlapping save did store', async () => {
+    const { repos, calls } = heldSaves();
+    const before = (await repos.plans.get('u1', 'de')).dailyGoalMinutes;
+    const [first, second] = [5, 30].filter((m) => m !== before);
+    await render(<DailyGoalSetting />);
+    await act(async () => {
+      await fireEvent.press(await screen.findByRole('radio', { name: `${first} min` }));
+      await fireEvent.press(screen.getByRole('radio', { name: `${second} min` }));
+    });
+    await act(() => calls[0]!.resolve());
+    expect(screen.getByRole('radio', { name: `${second} min` })).toBeChecked();
+    await act(async () => calls[1]!.reject());
+    expect(screen.getByRole('radio', { name: `${first} min` })).toBeChecked();
+    expect((await repos.plans.get('u1', 'de')).dailyGoalMinutes).toBe(first);
+  });
+
+  it("keeps the new language's goal when a save for the old language finishes after the switch", async () => {
+    const { repos, calls } = heldSaves();
+    await repos.plans.setDailyGoal('u1', 'fr', 5);
     await render(<DailyGoalSetting />);
     await act(async () => {
       await fireEvent.press(await screen.findByRole('radio', { name: '30 min' }));
     });
-    expect(screen.getByRole('radio', { name: '30 min' })).toBeChecked();
     await act(() => useLearningStore.setState({ profile: { source: 'ar', target: 'fr' } }));
     expect(await screen.findByText('Minutes of study per day for French.')).toBeTruthy();
+    await act(() => calls[0]!.resolve());
     expect(screen.getByRole('radio', { name: '5 min' })).toBeChecked();
+    expect((await repos.plans.get('u1', 'de')).dailyGoalMinutes).toBe(30);
+  });
+
+  it('keeps saves for the same language in order across a switch away and back', async () => {
+    const { repos, calls } = heldSaves();
+    await render(<DailyGoalSetting />);
+    await act(async () => {
+      await fireEvent.press(await screen.findByRole('radio', { name: '20 min' }));
+    });
+    await act(() => useLearningStore.setState({ profile: { source: 'ar', target: 'fr' } }));
+    await act(() => useLearningStore.setState({ profile: { source: 'ar', target: 'de' } }));
+    await act(async () => {
+      await fireEvent.press(await screen.findByRole('radio', { name: '30 min' }));
+    });
+    // The new picker's save waits for the old picker's save of the same language.
+    expect(calls.map((c) => c.minutes)).toEqual([20]);
+    await act(() => calls[0]!.resolve());
+    await act(() => calls[1]!.resolve());
+    expect(calls.map((c) => c.minutes)).toEqual([20, 30]);
+    expect((await repos.plans.get('u1', 'de')).dailyGoalMinutes).toBe(30);
   });
 
   it('shows nothing before a language is chosen', async () => {
