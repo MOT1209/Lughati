@@ -488,7 +488,9 @@ export const en: Translation = {
     retry: 'Try again',
     noProfile: 'Choose your languages first.',
     level: 'Level {{level}}',
+    paused: 'Paused for now',
     errors: {
+      disabled: 'This helper is paused by the team for now. Your lessons and the other helpers still work.',
       unavailable: 'The AI helper is not available right now. Your lessons still work.',
       rate_limited: 'You have reached the usage limit for now. Try again later.',
       timeout: 'The helper took too long to answer. Please try again.',

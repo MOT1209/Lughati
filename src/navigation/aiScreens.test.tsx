@@ -53,6 +53,27 @@ describe('AI home', () => {
     expect(await screen.findByText('tutor route')).toBeTruthy();
   }, SLOW);
 
+  it('shows a helper the administrator paused as paused and does not open it', async () => {
+    const g = gateway(() => ({}));
+    (g as AIGateway).featureStatus = async () => ({ tutor: false, quiz: true });
+    await renderRouter({ 'ai/index': AiHome, 'ai/tutor': () => <Text>tutor route</Text>, 'ai/quiz': () => <Text>quiz route</Text> }, { initialUrl: '/ai' });
+    const tutor = await screen.findByLabelText('Personal tutor. Paused for now');
+    expect(tutor).toBeDisabled();
+    expect(screen.getByText('This helper is paused by the team for now. Your lessons and the other helpers still work.')).toBeTruthy();
+    await fireEvent.press(tutor);
+    expect(screen.queryByText('tutor route')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('AI exercises'));
+    expect(await screen.findByText('quiz route')).toBeTruthy();
+  }, SLOW);
+
+  it('explains a paused helper when the server answers "turned off"', async () => {
+    gateway(() => new AIError('disabled'));
+    await renderRouter({ 'ai/tutor': AiTutor }, { initialUrl: '/ai/tutor' });
+    await fireEvent.changeText(await screen.findByLabelText('Your question'), 'Hallo?');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('This helper is paused by the team for now. Your lessons and the other helpers still work.')).toBeTruthy();
+  }, SLOW);
+
   it('renders in Arabic', async () => {
     await setUiLocale('ar');
     await renderRouter({ 'ai/index': AiHome }, { initialUrl: '/ai' });

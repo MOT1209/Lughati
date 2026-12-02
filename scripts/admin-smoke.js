@@ -24,6 +24,10 @@ const fixtures = {
     { id: 'beta', modelId: 'beta-remote', pricingTier: 'free', enabled: true, verifiedAt: iso(86400000), healthStatus: 'down', healthCheckedAt: iso(600000), consecutiveFailures: 3 },
     { id: 'gamma', modelId: 'gamma-remote', pricingTier: 'unknown', enabled: false, verifiedAt: null, healthStatus: 'unknown', healthCheckedAt: null, consecutiveFailures: 0 },
   ],
+  providers: [{ id: 'groq', name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', modelsUrl: null, hasKey: true, keyHint: '1234', enabled: true, timeoutMs: null, notes: null, models: 1 }],
+  features: ['tutor', 'speaking', 'writing', 'quiz', 'pronunciation', 'planner'].map((feature) => ({ feature, enabled: true, temperature: 0.3 })),
+  settings: { dailyRequestLimit: null, minuteLimit: null, maxOutputTokens: null, requestTimeoutMs: null },
+  sentKeys: [],
   routing: ['tutor', 'speaking', 'writing', 'quiz', 'pronunciation', 'planner'].map((task, i) => ({ task, primaryModel: i === 0 ? 'beta' : 'alpha', fallbackModel: i === 0 ? 'alpha' : null, allowPaid: false, maxOutputTokens: 600 })),
 };
 function adminReply(body) {
@@ -42,6 +46,23 @@ function adminReply(body) {
     case 'prompts.set':
       fixtures.prompts = body.text === null ? fixtures.prompts.filter((p) => p.feature !== body.feature) : [{ feature: body.feature, text: body.text, updatedAt: iso(0) }];
       return { ok: true };
+    case 'providers.list': return { providers: fixtures.providers, legacy: { id: 'opencode-zen', configured: true, models: 2, overridden: false } };
+    case 'providers.upsert': {
+      const existing = fixtures.providers.find((p) => p.id === body.provider.id);
+      if (existing) Object.assign(existing, body.provider);
+      else fixtures.providers.push({ hasKey: false, keyHint: null, enabled: true, timeoutMs: null, notes: null, models: 0, modelsUrl: null, ...body.provider });
+      return { ok: true };
+    }
+    case 'providers.setKey': {
+      fixtures.sentKeys.push(body.key);
+      Object.assign(fixtures.providers.find((p) => p.id === body.id), { hasKey: true, keyHint: body.key.slice(-4) });
+      return { ok: true, keyHint: body.key.slice(-4) };
+    }
+    case 'providers.test': return { ok: true, models: ['llama-3.3-70b-versatile', 'mixtral-8x7b'] };
+    case 'features.list': return { features: fixtures.features };
+    case 'features.set': Object.assign(fixtures.features.find((f) => f.feature === body.feature.feature), body.feature); return { ok: true };
+    case 'settings.get': return { settings: fixtures.settings, defaults: { dailyRequestLimit: 40, minuteLimit: 6, maxOutputTokens: 700, requestTimeoutMs: 20000 } };
+    case 'settings.set': Object.assign(fixtures.settings, body.settings); return { ok: true };
     case 'audit.list': return { rows: [{ id: 1, adminId: 'admin-1', adminEmail: 'admin@example.com', action: 'routing.set', target: 'tutor', before: { fallbackModel: 'beta' }, after: { fallbackModel: null }, createdAt: iso(120000) }] };
     default: return { ok: true };
   }
@@ -69,6 +90,10 @@ async function main() {
     for (const [name, viewport] of [['phone', { width: 375, height: 812 }], ['desktop', { width: 1280, height: 900 }]]) {
       for (const r of fixtures.routing) r.allowPaid = false; // each viewport starts from the same data
       fixtures.prompts = [];
+      fixtures.providers = fixtures.providers.filter((p) => p.id === 'groq');
+      for (const f of fixtures.features) Object.assign(f, { enabled: true, temperature: 0.3 });
+      Object.assign(fixtures.settings, { dailyRequestLimit: null, minuteLimit: null, maxOutputTokens: null, requestTimeoutMs: null });
+      fixtures.sentKeys = [];
       const page = await browser.newPage({ viewport, locale: 'ar' });
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
@@ -141,6 +166,42 @@ async function main() {
       await page.getByRole('button', { name: 'استعادة الافتراضي' }).click();
       await page.waitForTimeout(400);
       check((await page.getByRole('button', { name: 'استعادة الافتراضي' }).count()) === 0, `${name}: saves instructions and restores the default`);
+
+      // assistant: switch a feature off, set a temperature and the global limits
+      await page.click('#tab-assistant');
+      await page.waitForSelector('text=الحدود العامة', { timeout: 5000 });
+      check((await page.locator('button.toggle', { hasText: 'متاح للمتعلمين' }).count()) === 6, `${name}: one on/off switch per assistant feature`);
+      page.once('dialog', (d) => d.accept());
+      await page.locator('button.toggle', { hasText: 'متاح للمتعلمين' }).first().click();
+      await page.waitForTimeout(300);
+      check(fixtures.features[0].enabled === false && (await page.locator('button.toggle', { hasText: 'متاح للمتعلمين' }).first().getAttribute('aria-pressed')) === 'false', `${name}: switches the tutor off after confirming`);
+      await page.locator('input[type=number]').first().fill('0.7');
+      await page.getByRole('button', { name: 'حفظ', exact: true }).first().click();
+      await page.waitForTimeout(300);
+      check(fixtures.features[0].temperature === 0.7, `${name}: saves a feature's temperature`);
+      await page.getByLabel('الطلبات اليومية لكل مستخدم').fill('25');
+      await page.getByRole('button', { name: 'حفظ الحدود' }).click();
+      await page.waitForTimeout(300);
+      check(fixtures.settings.dailyRequestLimit === 25 && fixtures.settings.minuteLimit === null, `${name}: saves global limits (empty = server default)`);
+      if (process.env.ADMIN_SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.ADMIN_SMOKE_SHOTS, `${name}-assistant.png`), fullPage: true });
+
+      // providers: test one, add one with its key, the key is never shown back
+      await page.click('#tab-providers');
+      await page.waitForSelector('text=إضافة مزوّد', { timeout: 5000 });
+      check((await page.locator('text=opencode-zen').count()) >= 1, `${name}: explains the legacy provider still on server secrets`);
+      await page.getByRole('button', { name: 'اختبار الاتصال' }).first().click();
+      await page.waitForSelector('text=نجح الاتصال', { timeout: 5000 });
+      check(true, `${name}: tests a provider connection`);
+      await page.getByLabel('قالب', { exact: true }).selectOption('mistral');
+      check((await page.getByLabel('عنوان الواجهة (https)').inputValue()) === 'https://api.mistral.ai/v1', `${name}: a preset fills the form`);
+      await page.getByLabel('مفتاح الواجهة (API key)').fill('mk-super-secret-5678');
+      check((await page.getByLabel('مفتاح الواجهة (API key)').getAttribute('type')) === 'password', `${name}: the key field is masked`);
+      await page.getByRole('button', { name: 'إضافة المزوّد' }).click();
+      await page.waitForSelector('text=(mistral)', { timeout: 5000 });
+      check(fixtures.sentKeys.includes('mk-super-secret-5678'), `${name}: adds a provider and sends its key once`);
+      check((await page.content()).indexOf('mk-super-secret') < 0 && (await page.locator('text=•••• 5678').count()) === 1, `${name}: only the last 4 characters are shown`);
+      check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), `${name}: no horizontal scrolling on providers`);
+      if (process.env.ADMIN_SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.ADMIN_SMOKE_SHOTS, `${name}-providers.png`), fullPage: true });
 
       await page.click('#tab-audit');
       await page.waitForSelector('table', { timeout: 5000 });

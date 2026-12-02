@@ -108,6 +108,19 @@ describe('gateway client', () => {
   it.each([[429, 'rate_limited'], [503, 'unavailable'], [502, 'invalid_output'], [401, 'auth'], [400, 'invalid'], [404, 'not_found'], [504, 'timeout'], [500, 'unknown']])('HTTP %s → %s', async (status, code) => {
     await expect(call(client({ data: null, error: { name: 'FunctionsHttpError', context: { status } } }))).rejects.toMatchObject({ code });
   });
+  it('tells a feature switched off by the administrator apart from an outage', async () => {
+    const response = (body: unknown) => ({ status: 503, clone: () => ({ json: async () => body }) });
+    await expect(call(client({ data: null, error: { name: 'FunctionsHttpError', context: response({ error: 'feature_disabled' }) } }))).rejects.toMatchObject({ code: 'disabled' });
+    await expect(call(client({ data: null, error: { name: 'FunctionsHttpError', context: response({ error: 'ai_unavailable' }) } }))).rejects.toMatchObject({ code: 'unavailable' });
+    const unreadable = { status: 503, clone: () => ({ json: async () => { throw new Error('consumed'); } }) };
+    await expect(call(client({ data: null, error: { name: 'FunctionsHttpError', context: unreadable } }))).rejects.toMatchObject({ code: 'unavailable' });
+  });
+  it('reads which features are on, and treats any failure as unknown', async () => {
+    const c = client({ data: { features: { tutor: false, quiz: true, bogus: 'x' } }, error: null });
+    expect(await new RemoteAIGateway(c).featureStatus()).toEqual({ tutor: false, quiz: true });
+    expect(c.functions.invoke).toHaveBeenCalledWith('ai-gateway', { body: { status: 'features' } });
+    expect(await new RemoteAIGateway(client({ data: null, error: { name: 'FunctionsHttpError', context: { status: 401 } } })).featureStatus()).toBeNull();
+  });
   it('maps transport failures to network and a hanging call to timeout', async () => {
     await expect(call(client({ data: null, error: { name: 'FunctionsFetchError' } }))).rejects.toMatchObject({ code: 'network' });
     jest.useFakeTimers();
