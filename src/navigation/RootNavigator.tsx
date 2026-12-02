@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 
+import { useReminderSchedule } from '@/hooks/useReminderSchedule';
 import { useTheme } from '@/hooks/useTheme';
 import { useAuthStore } from '@/store/authStore';
 import { getRouteAccess } from '@/utils/routing';
@@ -10,6 +11,7 @@ export function RootNavigator() {
   const { colors } = useTheme();
   const hasSession = useAuthStore((s) => s.session !== null);
   const access = getRouteAccess(hasSession);
+  useReminderSchedule();
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>

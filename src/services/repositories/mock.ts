@@ -3,6 +3,7 @@ import { languages } from '@/mocks/languages';
 import { lessons } from '@/mocks/lessons';
 import { levels } from '@/mocks/levels';
 import { getMockPlan, getMockProgress } from '@/mocks/progress';
+import { sentences } from '@/mocks/sentences';
 import { vocabulary } from '@/mocks/vocabulary';
 import type {
   ActivityDay,
@@ -11,6 +12,7 @@ import type {
   LearningProfile,
   LessonAttempt,
   LevelId,
+  Vocabulary,
   VocabularyReviewState,
 } from '@/types';
 import { buildExercises } from '@/utils/exercises';
@@ -257,8 +259,14 @@ export function createMockRepositories({ storage = createMemoryStorage(), now = 
           .sort((a, b) => levelRank(a.levelId) - levelRank(b.levelId) || a.order - b.order),
       getById: async (id) => lessonOf(id) ?? null,
       getVocabulary: async (lessonId) => vocabulary.filter((w) => w.lessonId === lessonId),
+      getWords: async (ids) => ids.map((id) => vocabulary.find((w) => w.id === id)).filter((w): w is Vocabulary => w !== undefined),
+      getSentences: async (lessonId) => sentences.filter((s) => s.lessonId === lessonId),
       getExercises: async (lessonId) =>
-        buildExercises(lessonId, vocabulary.filter((w) => w.lessonId === lessonId)),
+        buildExercises(
+          lessonId,
+          vocabulary.filter((w) => w.lessonId === lessonId),
+          sentences.filter((s) => s.lessonId === lessonId),
+        ),
     },
     progress: {
       get: readProgress,
@@ -418,6 +426,10 @@ export function createMockRepositories({ storage = createMemoryStorage(), now = 
         const reviews = await readReviews(storage);
         return reviews[reviewKeyOf(userId, wordId)] ?? null;
       },
+      getAll: async (userId, language) =>
+        Object.entries(await readReviews(storage))
+          .filter(([name, state]) => name === reviewStateKey(state) && state.userId === userId && state.targetLanguage === language)
+          .map(([, state]) => state),
       getDue: async (userId, language, dueUpTo = now()) => {
         const reviews = await readReviews(storage);
         // Due from the start of its local calendar day, not the exact hour: a word scheduled for

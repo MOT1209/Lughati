@@ -1,12 +1,13 @@
 import { languages } from '@/mocks/languages';
 import { lessons } from '@/mocks/lessons';
 import { levels } from '@/mocks/levels';
+import { sentences } from '@/mocks/sentences';
 import { arabicMeanings, vocabulary } from '@/mocks/vocabulary';
-import type { Progress } from '@/types';
+import type { Exercise, Progress } from '@/types';
 
 import { isolate, isolateLtr } from './bidi';
 import { isolateTerm, meaningLanguage, meaningOf } from './meaning';
-import { buildExercises, buildListeningExercises, OPTIONS_PER_EXERCISE } from './exercises';
+import { buildExercises, buildListeningExercises, joinTokens, OPTIONS_PER_EXERCISE, sentenceTokens, WRITE_PER_LESSON } from './exercises';
 import { answer, initialSession, isFinished, next } from './lessonSession';
 import {
   applyLessonCompletion,
@@ -122,18 +123,26 @@ describe('meaning language', () => {
   });
 });
 
+const isChoice = (e: Exercise) => e.type === 'multiple-choice' || e.type === 'translate';
+
 describe('buildExercises', () => {
   const words = wordsOf('de-a1-1');
   const exercises = buildExercises('de-a1-1', words);
+  const choices = exercises.filter(isChoice);
 
-  it('asks every word twice: meaning, then word', () => {
-    expect(exercises).toHaveLength(words.length * 2);
+  it('asks every word twice (meaning, then word), then WRITE_PER_LESSON words to type', () => {
+    expect(exercises).toHaveLength(words.length * 2 + WRITE_PER_LESSON);
     expect(exercises.filter((e) => e.type === 'multiple-choice')).toHaveLength(words.length);
     expect(exercises.filter((e) => e.type === 'translate')).toHaveLength(words.length);
+    expect(exercises.map((e) => e.type)).toEqual([
+      ...words.map(() => 'multiple-choice'),
+      ...words.map(() => 'translate'),
+      ...Array.from({ length: WRITE_PER_LESSON }, () => 'write'),
+    ]);
   });
 
-  it('every exercise offers distinct options that contain the answer', () => {
-    for (const exercise of exercises) {
+  it('every choice exercise offers distinct options that contain the answer', () => {
+    for (const exercise of choices) {
       expect(exercise.options).toHaveLength(OPTIONS_PER_EXERCISE);
       expect(new Set(exercise.options).size).toBe(OPTIONS_PER_EXERCISE);
       expect(exercise.options).toContain(exercise.answer);
@@ -143,11 +152,11 @@ describe('buildExercises', () => {
 
   it('is deterministic and does not always put the answer first', () => {
     expect(buildExercises('de-a1-1', words)).toEqual(exercises);
-    expect(new Set(exercises.map((e) => e.options.indexOf(e.answer))).size).toBeGreaterThan(1);
+    expect(new Set(choices.map((e) => e.options.indexOf(e.answer))).size).toBeGreaterThan(1);
   });
 
   it('does not give the answer away by its position or by fixed neighbours', () => {
-    const all = lessons.flatMap((lesson) => buildExercises(lesson.id, wordsOf(lesson.id)));
+    const all = lessons.flatMap((lesson) => buildExercises(lesson.id, wordsOf(lesson.id))).filter(isChoice);
     const positions = all.map((e) => e.options.indexOf(e.answer));
     // Not the old cyclic pattern (index % 4) …
     const cyclic = all.every((e) => {
@@ -174,6 +183,59 @@ describe('buildExercises', () => {
   it('has unique ids and returns nothing when there are too few words', () => {
     expect(new Set(exercises.map((e) => e.id)).size).toBe(exercises.length);
     expect(buildExercises('x', words.slice(0, 3))).toEqual([]);
+  });
+});
+
+describe('write and order exercises', () => {
+  const words = wordsOf('de-a1-1');
+  const lessonSentences = sentences.filter((sentence) => sentence.lessonId === 'de-a1-1');
+
+  it('asks distinct lesson words to be typed, deterministically, with no options', () => {
+    const writes = buildExercises('de-a1-1', words).filter((e) => e.type === 'write');
+    expect(writes).toHaveLength(WRITE_PER_LESSON);
+    expect(new Set(writes.map((e) => e.subjectId)).size).toBe(WRITE_PER_LESSON);
+    for (const exercise of writes) {
+      expect(words.map((w) => w.id)).toContain(exercise.subjectId);
+      expect(exercise.answer).toBe(exercise.subjectId);
+      expect(exercise.options).toEqual([]);
+    }
+    // Not always the same words in every lesson.
+    const picks = lessons
+      .filter((l) => l.targetLanguage === 'de')
+      .map((l) => buildExercises(l.id, wordsOf(l.id)).filter((e) => e.type === 'write').map((e) => e.subjectId.split('-w')[1]).join());
+    expect(new Set(picks).size).toBeGreaterThan(1);
+  });
+
+  it('never asks learners of Arabic to type (no Arabic keyboard assumed)', () => {
+    expect(buildExercises('ar-a1-1', wordsOf('ar-a1-1')).some((e) => e.type === 'write')).toBe(false);
+  });
+
+  it('turns every sentence into an order exercise whose tiles are its shuffled words', () => {
+    const orders = buildExercises('de-a1-1', words, lessonSentences).filter((e) => e.type === 'order');
+    expect(orders.map((e) => e.subjectId)).toEqual(lessonSentences.map((s) => s.id));
+    for (const exercise of orders) {
+      const tokens = sentenceTokens(lessonSentences.find((s) => s.id === exercise.subjectId)!.text);
+      expect([...exercise.tiles!].sort()).toEqual([...tokens].sort());
+      expect(joinTokens(exercise.tiles!)).not.toBe(joinTokens(tokens));
+      expect(exercise.answer).toBe(exercise.subjectId);
+    }
+    expect(buildExercises('de-a1-1', words, lessonSentences)).toEqual(buildExercises('de-a1-1', words, lessonSentences));
+  });
+
+  it('never hands out a sentence already in order, in any lesson', () => {
+    for (const lesson of lessons) {
+      const own = sentences.filter((s) => s.lessonId === lesson.id);
+      for (const exercise of buildExercises(lesson.id, wordsOf(lesson.id), own).filter((e) => e.type === 'order')) {
+        const sentence = own.find((s) => s.id === exercise.subjectId)!;
+        expect(joinTokens(exercise.tiles!)).not.toBe(sentence.text);
+      }
+    }
+  });
+
+  it('keeps lone punctuation on the word before it', () => {
+    expect(sentenceTokens("Je m'appelle Ali, et toi ?")).toEqual(['Je', "m'appelle", 'Ali,', 'et', 'toi ?']);
+    expect(joinTokens(sentenceTokens("Je m'appelle Ali, et toi ?"))).toBe("Je m'appelle Ali, et toi ?");
+    expect(sentenceTokens('  two   spaces ')).toEqual(['two', 'spaces']);
   });
 });
 

@@ -1,6 +1,6 @@
 # سياسة الخصوصية — لغتي (Lughati)
 
-آخر تحديث: 2026-12-01
+آخر تحديث: 2026-12-02
 
 > هذه السياسة تخص تطبيق أندرويد وتطبيق الويب (حساب سحابي). يراجعها صاحب المشروع قبل كل إصدار.
 
@@ -24,6 +24,8 @@
 **ما لا يحدث:** لا إعلانات، ولا أدوات تحليل أو تتبّع، ولا بيع لبياناتك ولا مشاركتها مع جهات إعلانية.
 
 **نطق الكلمات:** زر الاستماع يقرأ الكلمات بمحرّك تحويل النص إلى كلام في جهازك؛ لا يُمرَّر إليه إلا نص الكلمة. قد تستخدم بعض المحرّكات الإنترنت لأصوات معيّنة وفق سياسة مزوّدها.
+
+**التذكير اليومي (أندرويد، اختياري ومتوقف افتراضياً):** إذا فعّلته يطلب التطبيق إذن الإشعارات، ثم يجدول جهازك إشعاراً محلياً في الوقت الذي تختاره. لا يُرسل شيء إلى خوادمنا ولا نستخدم إشعارات الدفع، ويبقى اختيارك على الجهاز وحده. يمكنك إيقافه من الإعدادات في أي وقت.
 
 **حذف بياناتك:** من الإعدادات ← «حذف الحساب» تُحذف حسابك وكل بياناتك السحابية نهائياً. تسجيل الخروج يزيل الجلسة من الجهاز. حذف التطبيق أو مسح بياناته يزيل النسخة المحلية.
 
@@ -51,6 +53,8 @@ Lughati's lessons and exercises work on your device without a connection in the 
 **What does not happen:** no ads, no analytics or tracking tools, and we do not sell or share your data with advertisers.
 
 **Word pronunciation:** the listen button reads words with your device's text-to-speech engine; only the word text is passed to it. Some engines may use the internet for certain voices under their provider's policy.
+
+**Daily reminder (Android, optional, off by default):** if you turn it on, the app asks for notification permission and your device schedules a local notification at the time you choose. Nothing is sent to our servers, no push notifications are used, and the setting stays on your device. You can turn it off in Settings at any time.
 
 **Deleting your data:** Settings → "Delete account" permanently deletes your account and all your cloud data. Signing out removes the session from the device. Uninstalling the app or clearing its storage removes the local copy.
 

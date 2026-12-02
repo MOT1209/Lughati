@@ -1,4 +1,14 @@
-import type { Exercise, Lesson, Localized, Vocabulary } from '@/types';
+import type { Exercise, Lesson, Localized, Sentence, Vocabulary } from '@/types';
+
+import { sentenceTokens } from './exercises';
+
+/** Same words, any order, token by token (so two words merged into one tile do not pass). */
+function sameTokens(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return left.every((token, i) => token === right[i]);
+}
 
 /**
  * Validation of a lesson content bundle (lesson + its words + its exercises). Content sources are
@@ -27,7 +37,12 @@ const localized = (path: string, value: Localized | undefined, issues: ContentIs
   }
 };
 
-export function validateLessonContent(lesson: Lesson, words: readonly Vocabulary[], exercises: readonly Exercise[]): ContentIssue[] {
+export function validateLessonContent(
+  lesson: Lesson,
+  words: readonly Vocabulary[],
+  exercises: readonly Exercise[],
+  sentences: readonly Sentence[] = [],
+): ContentIssue[] {
   const issues: ContentIssue[] = [];
 
   localized(`lesson ${lesson.id} title`, lesson.title, issues);
@@ -55,10 +70,42 @@ export function validateLessonContent(lesson: Lesson, words: readonly Vocabulary
     wordsById.set(word.id, word);
   }
 
+  const sentencesById = new Map<string, Sentence>();
+  for (const sentence of sentences) {
+    const path = `sentence ${sentence.id}`;
+    if (sentence.lessonId !== lesson.id) issues.push({ path, message: `lessonId is "${sentence.lessonId}", not "${lesson.id}"` });
+    if (sentence.targetLanguage !== lesson.targetLanguage) {
+      issues.push({ path, message: `targetLanguage "${sentence.targetLanguage}" does not match the lesson language "${lesson.targetLanguage}"` });
+    }
+    if (typeof sentence.text !== 'string' || sentence.text.trim().length === 0) issues.push({ path, message: 'empty text' });
+    for (const [locale, meaning] of Object.entries(sentence.translations)) {
+      if (typeof meaning !== 'string' || meaning.length === 0) issues.push({ path: `${path} translations.${locale}`, message: 'empty meaning' });
+    }
+    if (sentencesById.has(sentence.id)) issues.push({ path, message: 'duplicate sentence id' });
+    sentencesById.set(sentence.id, sentence);
+  }
+
   for (const exercise of exercises) {
     const label = `exercise ${exercise.id}`;
     if (exercise.lessonId !== lesson.id) {
       issues.push({ path: label, message: `lessonId is "${exercise.lessonId}", not "${lesson.id}"` });
+    }
+    if (exercise.type === 'order') {
+      const sentence = sentencesById.get(exercise.subjectId);
+      if (!sentence) {
+        issues.push({ path: label, message: `subjectId "${exercise.subjectId}" is not a sentence of this lesson` });
+      } else if (!exercise.tiles || !sameTokens(exercise.tiles, sentenceTokens(sentence.text))) {
+        issues.push({ path: label, message: 'tiles are not the words of the sentence' });
+      }
+      if (exercise.answer !== exercise.subjectId) issues.push({ path: label, message: 'answer is not the sentence' });
+      continue;
+    }
+    if (exercise.type === 'write') {
+      if (!wordsById.has(exercise.subjectId)) {
+        issues.push({ path: label, message: `subjectId "${exercise.subjectId}" is not a word of this lesson` });
+      }
+      if (exercise.answer !== exercise.subjectId) issues.push({ path: label, message: 'answer is not the word' });
+      continue;
     }
     if (!wordsById.has(exercise.subjectId)) {
       issues.push({ path: label, message: `subjectId "${exercise.subjectId}" is not a word of this lesson` });
