@@ -67,7 +67,8 @@ describe('ListeningPractice', () => {
     expect(screen.queryByText('Correct!')).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Listen' }));
-    expect(screen.queryByText('Press Listen first')).toBeNull();
+    // The hint is hidden but keeps its place, so the options do not jump up under the finger.
+    expect(screen.getByText('Press Listen first', { includeHiddenElements: true })).not.toBeVisible();
     expect(option()).toBeEnabled();
   });
 
