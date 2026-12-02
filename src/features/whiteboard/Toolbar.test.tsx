@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { setUiLocale } from '@/i18n';
 import { isolateLtr } from '@/utils/bidi';
@@ -21,6 +21,9 @@ const props = (tool: Tool, hint?: string) => ({
   onUndo: noop,
   onRedo: noop,
   onClear: noop,
+  onZoomIn: noop,
+  onZoomOut: noop,
+  onFit: noop,
   hint,
 });
 
@@ -42,5 +45,23 @@ describe('Whiteboard Toolbar', () => {
   it('shows table sizes left to right, also in Arabic', async () => {
     await render(<Toolbar {...props('table')} />);
     expect(screen.getByText(isolateLtr('4 × 3'))).toBeTruthy();
+  });
+
+  it('offers deleting the selected item with the select tool', async () => {
+    const onDeleteSelected = jest.fn();
+    await render(<Toolbar {...props('select')} selected onDeleteSelected={onDeleteSelected} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete item' }));
+    expect(onDeleteSelected).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the zoom buttons, and the lesson words button only on a lesson board', async () => {
+    const onFit = jest.fn();
+    await render(<Toolbar {...props('pen')} onFit={onFit} />);
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add the lesson words' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Show all' }));
+    expect(onFit).toHaveBeenCalledTimes(1);
+    await render(<Toolbar {...props('pen')} onLessonWords={noop} />);
+    expect(screen.getByRole('button', { name: 'Add the lesson words' })).toBeTruthy();
   });
 });

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Icon, Text, type IconName } from '@/components/ui';
@@ -9,6 +9,7 @@ import { isolateLtr } from '@/utils/bidi';
 import { INK_COLORS, PEN_WIDTHS, TABLE_SIZES, type Tool } from './model';
 
 const TOOLS: { tool: Tool; icon: IconName }[] = [
+  { tool: 'select', icon: 'move-outline' },
   { tool: 'pen', icon: 'brush-outline' },
   { tool: 'line', icon: 'remove-outline' },
   { tool: 'rect', icon: 'square-outline' },
@@ -32,6 +33,15 @@ interface Props {
   onUndo: () => void;
   onRedo: () => void;
   onClear: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  /** Shows the whole drawing. */
+  onFit: () => void;
+  /** Lesson boards: writes the lesson's words on the paper. */
+  onLessonWords?: () => void;
+  /** Select tool: something is selected and can be deleted. */
+  selected?: boolean;
+  onDeleteSelected?: () => void;
   /** Shown in the options row when the current tool has no options (e.g. how to use the text tool). */
   hint?: string;
 }
@@ -39,7 +49,7 @@ interface Props {
 export function Toolbar(p: Props) {
   const { t } = useTranslation();
   const { colors, spacing, radius } = useTheme();
-  const toolName: Record<Tool, string> = { pen: t('whiteboard.tool.pen'), line: t('whiteboard.tool.line'), rect: t('whiteboard.tool.rect'), ellipse: t('whiteboard.tool.ellipse'), text: t('whiteboard.tool.text'), table: t('whiteboard.tool.table'), eraser: t('whiteboard.tool.eraser') };
+  const toolName: Record<Tool, string> = { select: t('whiteboard.tool.select'), pen: t('whiteboard.tool.pen'), line: t('whiteboard.tool.line'), rect: t('whiteboard.tool.rect'), ellipse: t('whiteboard.tool.ellipse'), text: t('whiteboard.tool.text'), table: t('whiteboard.tool.table'), eraser: t('whiteboard.tool.eraser') };
   const colorName: Record<string, string> = { '#111111': t('whiteboard.color.#111111'), '#0F766E': t('whiteboard.color.#0F766E'), '#C62828': t('whiteboard.color.#C62828'), '#1D4ED8': t('whiteboard.color.#1D4ED8'), '#B7791F': t('whiteboard.color.#B7791F') };
   const widthName: Record<number, string> = { 2: t('whiteboard.width.2'), 5: t('whiteboard.width.5'), 10: t('whiteboard.width.10') };
 
@@ -50,7 +60,8 @@ export function Toolbar(p: Props) {
 
   return (
     <View style={{ gap: spacing.sm }}>
-      <View style={[styles.row, { gap: spacing.sm }]}>
+      {/* Two rows that scroll sideways, so the tools never take room from the paper. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
         {TOOLS.map(({ tool, icon }) => (
           <Pressable key={tool} accessibilityRole="button" accessibilityLabel={toolName[tool]} accessibilityState={{ selected: p.tool === tool }} onPress={() => p.onTool(tool)} style={button(p.tool === tool)}>
             <Icon name={icon} color={p.tool === tool ? 'primary' : 'text'} />
@@ -65,8 +76,22 @@ export function Toolbar(p: Props) {
         <Pressable accessibilityRole="button" accessibilityLabel={t('whiteboard.clear')} onPress={p.onClear} style={button(false)}>
           <Icon name="trash-outline" />
         </Pressable>
-      </View>
-      <View style={[styles.row, { gap: spacing.sm }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('whiteboard.zoomOut')} onPress={p.onZoomOut} style={button(false)}>
+          <Icon name="remove-circle-outline" />
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('whiteboard.zoomIn')} onPress={p.onZoomIn} style={button(false)}>
+          <Icon name="add-circle-outline" />
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('whiteboard.fit')} onPress={p.onFit} style={button(false)}>
+          <Icon name="scan-outline" />
+        </Pressable>
+        {p.onLessonWords ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={t('whiteboard.lessonWords')} onPress={p.onLessonWords} style={button(false)}>
+            <Icon name="book-outline" />
+          </Pressable>
+        ) : null}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
         {INK_COLORS.map((c) => (
           <Pressable key={c} accessibilityRole="button" accessibilityLabel={colorName[c]} accessibilityState={{ selected: p.color === c }} onPress={() => p.onColor(c)} style={button(p.color === c)}>
             <View style={[styles.swatch, { backgroundColor: c }]} />
@@ -80,7 +105,7 @@ export function Toolbar(p: Props) {
             </Text>
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
       {/* Always the same height, so choosing a tool never moves or shrinks the paper below. */}
       <View testID="whiteboard-options" style={styles.options}>
         {p.tool === 'table' ? (
@@ -97,6 +122,15 @@ export function Toolbar(p: Props) {
               );
             })}
           </View>
+        ) : p.tool === 'select' && p.selected && p.onDeleteSelected ? (
+          <View style={[styles.row, { gap: spacing.sm }]}>
+            <Pressable accessibilityRole="button" onPress={p.onDeleteSelected} style={[button(false), styles.labelled, { paddingHorizontal: spacing.md, gap: spacing.xs }]}>
+              <Icon name="trash-outline" color="error" />
+              <Text variant="bodyStrong" color="error">
+                {t('whiteboard.deleteSelected')}
+              </Text>
+            </Pressable>
+          </View>
         ) : p.hint ? (
           <Text variant="caption" color="textSecondary">
             {p.hint}
@@ -111,6 +145,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap' },
   button: { minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: '#00000033' },
+  labelled: { flexDirection: 'row' },
   options: { minHeight: MIN_TOUCH_TARGET, justifyContent: 'center' },
   hidden: { position: 'absolute', width: 1, height: 1, opacity: 0 },
 });

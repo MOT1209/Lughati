@@ -9,6 +9,10 @@ export interface BoardState {
 
 export type BoardAction =
   | { type: 'add'; stroke: Stroke }
+  | { type: 'addMany'; strokes: Stroke[] }
+  | { type: 'move'; id: string; dx: number; dy: number }
+  /** The eraser's result: the board as it is after one erasing gesture. */
+  | { type: 'replace'; strokes: Stroke[] }
   | { type: 'erase'; ids: string[] }
   | { type: 'clear' }
   | { type: 'undo' }
@@ -27,6 +31,23 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
   switch (action.type) {
     case 'add':
       return state.strokes.length >= LIMITS.strokes ? state : commit(state, [...state.strokes, action.stroke]);
+    case 'addMany': {
+      const room = LIMITS.strokes - state.strokes.length;
+      if (room <= 0 || action.strokes.length === 0) return state;
+      return commit(state, [...state.strokes, ...action.strokes.slice(0, room)]);
+    }
+    case 'move': {
+      if (action.dx === 0 && action.dy === 0) return state;
+      let found = false;
+      const next = state.strokes.map((s) => {
+        if (s.id !== action.id) return s;
+        found = true;
+        return translateStroke(s, action.dx, action.dy);
+      });
+      return found ? commit(state, next) : state;
+    }
+    case 'replace':
+      return action.strokes === state.strokes ? state : commit(state, action.strokes.slice(0, LIMITS.strokes));
     case 'erase': {
       const ids = new Set(action.ids);
       const next = state.strokes.filter((s) => !ids.has(s.id));
@@ -45,6 +66,12 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       return { strokes: next, past: [...state.past, state.strokes], future: state.future.slice(1) };
     }
   }
+}
+
+/** The same stroke shifted by (dx, dy), kept inside the allowed coordinate range. */
+export function translateStroke(stroke: Stroke, dx: number, dy: number): Stroke {
+  const limit = (n: number) => Math.max(-LIMITS.coordinate, Math.min(LIMITS.coordinate, n));
+  return { ...stroke, points: stroke.points.map((p) => ({ x: limit(p.x + dx), y: limit(p.y + dy) })) };
 }
 
 function rectEdges(a: Point, b: Point): [Point, Point][] {

@@ -1,4 +1,4 @@
-export type Tool = 'pen' | 'line' | 'rect' | 'ellipse' | 'text' | 'table' | 'eraser';
+export type Tool = 'select' | 'pen' | 'line' | 'rect' | 'ellipse' | 'text' | 'table' | 'eraser';
 /** What a stroke draws: a free-hand path or a shape from two corner points. */
 export type StrokeKind = 'pen' | 'line' | 'rect' | 'ellipse' | 'text' | 'table';
 
