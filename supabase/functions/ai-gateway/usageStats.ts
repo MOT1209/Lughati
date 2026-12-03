@@ -13,6 +13,19 @@ export interface UsageStatRow {
 }
 
 const DAY = 86_400_000;
+
+/**
+ * Whether a log row counts against the learner's daily and per-minute limits. Mirrors the SQL rule in
+ * `ai_reserve` (migration 20261203000002): every request that is in flight or reached a provider counts,
+ * including output that failed validation and provider failures (the provider may still have spent
+ * tokens). A failure before any model was tried (no route, no usable model) has no model and is free.
+ */
+export function countsAgainstQuota(status: string, modelId: string | null | undefined): boolean {
+  if (status === 'reserved' || status === 'ok' || status === 'error') return true;
+  return (status === 'invalid' || status === 'unavailable') && Boolean(modelId);
+}
+/** Statuses ai_reserve reads; countsAgainstQuota decides per row. */
+export const QUOTA_STATUSES = ['reserved', 'ok', 'error', 'invalid', 'unavailable'] as const;
 /** Rate-limited and cached answers never reached a model: they are not "requests" in the figures. */
 const counted = (status: string) => status !== 'rate_limited' && status !== 'cache_hit';
 const isError = (status: string) => counted(status) && status !== 'ok' && status !== 'reserved';

@@ -3,7 +3,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { ExerciseItem } from './schemas.ts';
 import type { AdminFeaturePatch, AdminModelPatch, AdminProviderPatch, AdminRoutePatch, AdminUser, AuditRow, ModelStats, PromptExtra, Store, StoredExercise, UsageFilter, UsageOverview, UsageRow } from './store.ts';
 import type { AiSettings, ExerciseType, Feature, FeatureSetting, LearnerContext, ProviderRecord, RegistryModel, TaskRoute } from './types.ts';
-import { aggregateModelStats, aggregateUsage, type UsageStatRow } from './usageStats.ts';
+import { aggregateModelStats, aggregateUsage, countsAgainstQuota, QUOTA_STATUSES, type UsageStatRow } from './usageStats.ts';
 
 type Row = Record<string, unknown>;
 const must = <T>(r: { data: T; error: unknown }): T => {
@@ -214,7 +214,9 @@ export function createSupabaseStore(db: SupabaseClient): Store {
       if (ids.length) {
         for (const r of must(await db.from('ai_user_limits').select('user_id, daily_requests').in('user_id', ids)) as Row[]) limits.set(r.user_id as string, r.daily_requests as number);
         const since = new Date(now.getTime() - 86_400_000).toISOString();
-        for (const r of must(await db.from('ai_usage_logs').select('user_id').in('user_id', ids).in('status', ['reserved', 'ok', 'error']).gte('created_at', since)) as Row[]) used.set(r.user_id as string, (used.get(r.user_id as string) ?? 0) + 1);
+        for (const r of must(await db.from('ai_usage_logs').select('user_id, status, model_id').in('user_id', ids).in('status', [...QUOTA_STATUSES]).gte('created_at', since)) as Row[]) {
+          if (countsAgainstQuota(r.status as string, r.model_id as string | null)) used.set(r.user_id as string, (used.get(r.user_id as string) ?? 0) + 1);
+        }
       }
       return users.map((u) => {
         const bannedUntil = (u as { banned_until?: string | null }).banned_until;

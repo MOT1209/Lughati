@@ -62,7 +62,7 @@ const fail = (status: number, error: string, extra: Record<string, unknown> = {}
 
 type Generated<T> =
   | { ok: true; value: T; model: RegistryModel; inputTokens: number; outputTokens: number }
-  | { ok: false; error: 'no_model' | 'provider_failed' | 'invalid_output' | 'rate_limited'; model?: RegistryModel; detail?: string };
+  | { ok: false; error: 'no_model' | 'provider_failed' | 'invalid_output' | 'rate_limited'; model?: RegistryModel; detail?: string; inputTokens: number; outputTokens: number };
 
 export async function handleRequest(input: { body: unknown; caller: Caller | null }, deps: Deps): Promise<Reply> {
   const { caller } = input;
@@ -173,7 +173,7 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
     generate(deps, configs, route, reachable, structured, maxTokens, temperature, [{ role: 'system', content: withExtra(prompt.system, extra) }, ...history, { role: 'user', content: prompt.user }], validate);
 
   const unavailable = async (g: Extract<Generated<unknown>, { ok: false }>): Promise<Reply> => {
-    await finish(g.error === 'invalid_output' ? 'invalid' : 'unavailable', g.model ?? null, 0, 0, g.error, g.detail);
+    await finish(g.error === 'invalid_output' ? 'invalid' : 'unavailable', g.model ?? null, g.inputTokens, g.outputTokens, g.error, g.detail);
     // Provider details are never forwarded; the user only learns that the service is unavailable.
     return fail(g.error === 'invalid_output' ? 502 : 503, g.error === 'invalid_output' ? 'invalid_output' : 'ai_unavailable');
   };
@@ -226,7 +226,7 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
       const g = await run(pronunciationPrompt(context, payload.target, diff.missing, diff.substituted), true, (t) => validateTips(parseJsonLoose(t)));
       if (!g.ok) {
         // The text comparison is still useful without model advice.
-        await finish('unavailable', g.model ?? null, 0, 0, g.error, g.detail);
+        await finish('unavailable', g.model ?? null, g.inputTokens, g.outputTokens, g.error, g.detail);
         return reply(200, { diff, tips: [], practiceWords: [], limitation: LIMITATION, source: 'local', adviceUnavailable: true });
       }
       await finish('ok', g.model, g.inputTokens, g.outputTokens);
@@ -277,8 +277,11 @@ async function generate<T>(
   validate: (text: string) => T | null,
 ): Promise<Generated<T>> {
   const plan = planAttempts(route, models, deps.now(), structured);
-  if (plan.length === 0) return { ok: false, error: 'no_model', detail: 'no enabled, verified model with a working provider is routed to this feature' };
+  if (plan.length === 0) return { ok: false, error: 'no_model', detail: 'no enabled, verified model with a working provider is routed to this feature', inputTokens: 0, outputTokens: 0 };
   let attempts = 0;
+  // Tokens of every attempt, including output that failed validation: the provider spent them.
+  let inputTokens = 0;
+  let outputTokens = 0;
   let lastModel: RegistryModel | undefined;
   let detail = '';
   let sawInvalid = false;
@@ -290,6 +293,8 @@ async function generate<T>(
       lastModel = model;
       try {
         const res = await chat(deps.fetch, configs.get(model.provider)!, model.modelId, messages, maxTokens, temperature);
+        inputTokens += res.inputTokens;
+        outputTokens += res.outputTokens;
         const value = validate(res.text);
         if (value === null) {
           detail = `${model.id}: output failed validation`;
@@ -297,7 +302,7 @@ async function generate<T>(
           break; // bad output: try the next model, do not repeat the same one
         }
         await deps.store.updateModelHealth(model.id, nextHealth(model, true, deps.now()));
-        return { ok: true, value, model, inputTokens: res.inputTokens, outputTokens: res.outputTokens };
+        return { ok: true, value, model, inputTokens, outputTokens };
       } catch (error) {
         const kind = error instanceof ProviderError ? error.kind : 'unavailable';
         // Only a fixed kind and the HTTP status: provider bodies are never stored.
@@ -313,8 +318,8 @@ async function generate<T>(
     }
     if (attempts >= MAX_ATTEMPTS) break;
   }
-  if (sawInvalid) return { ok: false, error: 'invalid_output', model: lastModel, detail };
-  return { ok: false, error: sawRateLimit ? 'rate_limited' : 'provider_failed', model: lastModel, detail };
+  if (sawInvalid) return { ok: false, error: 'invalid_output', model: lastModel, detail, inputTokens, outputTokens };
+  return { ok: false, error: sawRateLimit ? 'rate_limited' : 'provider_failed', model: lastModel, detail, inputTokens, outputTokens };
 }
 
 // ---------------- Administration (JWT app_metadata.role === 'admin' only) ----------------
