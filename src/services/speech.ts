@@ -16,9 +16,16 @@ export const SPEECH_LANGUAGE_TAGS: Record<LanguageCode, string> = {
 /** Slightly slower than normal: the learner hears a word they do not know yet. */
 export const SPEECH_RATE = 0.85;
 
+/**
+ * Why an utterance ended. Only `done` means it was read to the end; anything else is an
+ * interruption (stop(), the app went to the background, another utterance replaced it) or an
+ * engine failure, and a caller that plays a sequence must not move on after it.
+ */
+export type SpeechEndReason = 'done' | 'stopped' | 'replaced' | 'error';
+
 export interface SpeakCallbacks {
-  /** Called once when this utterance ends: finished, stopped, replaced or failed. */
-  onEnd?: () => void;
+  /** Called exactly once when this utterance ends, with the reason. */
+  onEnd?: (reason: SpeechEndReason) => void;
 }
 
 /**
@@ -64,7 +71,7 @@ export function pickVoice(voices: readonly VoiceInfo[], language: LanguageCode):
 export class DeviceSpeechService implements SpeechService {
   private voices: Promise<string[] | null> | null = null;
   private voiceList: VoiceInfo[] = [];
-  private ending: (() => void) | null = null;
+  private ending: ((reason: SpeechEndReason) => void) | null = null;
 
   constructor() {
     AppState.addEventListener('change', (state) => {
@@ -92,13 +99,13 @@ export class DeviceSpeechService implements SpeechService {
   }
 
   speak(text: string, language: LanguageCode, callbacks?: SpeakCallbacks): void {
-    this.finishCurrent();
+    this.finishCurrent('replaced');
     let ended = false;
-    const end = () => {
+    const end = (reason: SpeechEndReason) => {
       if (ended) return;
       ended = true;
       if (this.ending === end) this.ending = null;
-      callbacks?.onEnd?.();
+      callbacks?.onEnd?.(reason);
     };
     this.ending = end;
     Speech.stop().catch(() => undefined);
@@ -107,20 +114,20 @@ export class DeviceSpeechService implements SpeechService {
       language: SPEECH_LANGUAGE_TAGS[language],
       ...(voice ? { voice } : {}),
       rate: SPEECH_RATE,
-      onDone: end,
-      onStopped: end,
-      onError: end,
+      onDone: () => end('done'),
+      onStopped: () => end('stopped'),
+      onError: () => end('error'),
     });
   }
 
   stop(): void {
-    this.finishCurrent();
+    this.finishCurrent('stopped');
     Speech.stop().catch(() => undefined);
   }
 
   /** The engine does not always report a replaced utterance as stopped: end it here. */
-  private finishCurrent() {
-    this.ending?.();
+  private finishCurrent(reason: SpeechEndReason) {
+    this.ending?.(reason);
   }
 }
 
