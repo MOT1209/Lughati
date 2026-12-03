@@ -43,6 +43,20 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
   const request = useRef(0);
   const utterance = useRef(0);
   const focusedRef = useRef(false);
+  /** The utterance the lesson started and that has not ended yet; only then may it stop the shared voice. */
+  const speaking = useRef<number | null>(null);
+  /** Stops the lesson's own sentence; another screen's voice that replaced it keeps talking. */
+  const release = useCallback(() => {
+    if (speaking.current === null) return;
+    speaking.current = null;
+    getSpeechService().stop();
+  }, []);
+  /** An interruption from outside (screen or app left): pause at once, before any later 'done' can move on. */
+  const interrupt = useCallback(() => {
+    utterance.current += 1;
+    release();
+    setMode((m) => (m === 'playing' ? 'paused' : m));
+  }, [release]);
 
   const action = useAiAction(async (q: string) => {
     if (!context) throw new Error('no profile');
@@ -62,8 +76,9 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
       setLesson({ data, strokes: lessonStrokes(data, nextStrokeId), question: q });
       setStep(0);
       setSpeechFailed(false);
-      // currentState can be unknown (null) at startup and on some platforms: only a known background blocks.
-      setMode(focusedRef.current && AppState.currentState !== 'background' ? 'playing' : 'paused');
+      // Plays only in the foreground; an unknown state (null at startup on some platforms) counts as foreground.
+      const app = AppState.currentState as string | null;
+      setMode(focusedRef.current && app !== 'background' && app !== 'inactive' ? 'playing' : 'paused');
     },
     [action],
   );
@@ -72,8 +87,10 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
   useEffect(() => {
     if (!lesson || mode !== 'playing') return;
     const mine = ++utterance.current;
+    speaking.current = mine;
     getSpeechService().speak(lesson.data.steps[step]!.say, language, {
       onEnd: (reason: SpeechEndReason) => {
+        if (speaking.current === mine) speaking.current = null;
         if (utterance.current !== mine) return;
         if (reason === 'done') {
           if (step < last) setStep(step + 1);
@@ -87,9 +104,9 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
     return () => {
       // Invalidate first: the stop below ends this utterance, and that end must be ignored.
       utterance.current += 1;
-      getSpeechService().stop();
+      release();
     };
-  }, [lesson, step, mode, last, language]);
+  }, [lesson, step, mode, last, language, release]);
 
   // Leaving the screen (another screen on top, back) or the app pauses; nothing resumes by itself.
   useFocusEffect(
@@ -97,23 +114,23 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
       focusedRef.current = true;
       return () => {
         focusedRef.current = false;
-        setMode((m) => (m === 'playing' ? 'paused' : m));
+        interrupt();
       };
-    }, []),
+    }, [interrupt]),
   );
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') setMode((m) => (m === 'playing' ? 'paused' : m));
+      if (state !== 'active') interrupt();
     });
     return () => sub.remove();
-  }, []);
+  }, [interrupt]);
   useEffect(
     () => () => {
       request.current += 1;
       utterance.current += 1;
-      getSpeechService().stop();
+      release();
     },
-    [],
+    [release],
   );
 
   const goTo = useCallback(

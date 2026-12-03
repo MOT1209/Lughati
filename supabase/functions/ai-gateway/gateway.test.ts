@@ -1032,14 +1032,14 @@ describe('quota accounting', () => {
   });
 
   it.each([
-    ['a provider error', () => ({ status: 500 })],
-    ['an empty response', () => ({ content: '   ' })],
-    ['a timeout', () => 'hang' as const],
-  ])('%s reached the provider, so it counts (no usage reported → 0 tokens)', async (_name, script) => {
+    ['a provider error', () => ({ status: 500 }), [0, 0]],
+    ['an empty response (usage is still reported and kept)', () => ({ content: '   ', usage: [11, 0] as [number, number] }), [11, 0]],
+    ['a timeout', () => 'hang' as const, [0, 0]],
+  ])('%s reached the provider, so it counts', async (_name, script, [inT, outT]) => {
     const { s, store } = fakeStore([model('a')], { writing: { fallbackModel: null } });
     const res = await handleRequest({ body: writingBody, caller }, deps(store, script as Script).d);
     expect(res.status).toBe(503);
-    expect(s.logs).toEqual([expect.objectContaining({ status: 'unavailable', model: 'a', inT: 0, outT: 0 })]);
+    expect(s.logs).toEqual([expect.objectContaining({ status: 'unavailable', model: 'a', inT, outT })]);
     expect(counted(s.logs)).toBe(1);
   });
 

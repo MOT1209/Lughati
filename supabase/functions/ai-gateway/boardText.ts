@@ -16,8 +16,12 @@ export const BOARD_TEXT = {
   /** Font size per item size: textSize(width) = 14 + 2 × width for the widths 5 / 10 / 16. */
   font: { s: 24, m: 34, l: 46 },
   margin: 12,
-  /** Generous average advance of a bold Cairo character, in em (Latin ≈ 0.55, Arabic ≈ 0.5). */
-  charEm: 0.6,
+  /**
+   * Upper bounds of a bold Cairo glyph's advance, in em, per kind of character (an average would let
+   * wide text such as "WWW" run past the edge): wide Latin letters (W ≈ 0.90 em), other capitals,
+   * Arabic letters, everything else.
+   */
+  charEm: { wide: 0.95, upper: 0.75, arabic: 0.65, other: 0.6 },
   /** Below the baseline: Arabic descenders in Cairo reach about 0.45 em. */
   descentEm: 0.45,
   /** Distance between two lines of a split text. */
@@ -34,34 +38,61 @@ export interface PlacedText {
   size: TextSize;
 }
 
-// Arabic harakat and other combining marks take no width of their own.
-const MARKS = /[ؐ-ًؚ-ٰٟۖ-ۭ̀-ͯ]/gu;
-/** Characters that take up width (code points, combining marks excluded). */
-export const visibleLength = (text: string): number => [...text.replace(MARKS, '')].length;
+// Arabic harakat and other combining marks take no width of their own and stay with their letter.
+const MARK = /[ؐ-ًؚ-ٰٟۖ-ۭ̀-ͯ]/u;
+const ARABIC = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/u;
+
+/** A base character with the marks that follow it (never split apart). */
+export function clusters(text: string): string[] {
+  const out: string[] = [];
+  for (const ch of text) {
+    if (MARK.test(ch) && out.length > 0) out[out.length - 1] += ch;
+    else out.push(ch);
+  }
+  return out;
+}
+/** Characters that take up width (combining marks excluded). */
+export const visibleLength = (text: string): number => clusters(text).filter((c) => !MARK.test(c[0]!)).length;
+
+const emOf = (cluster: string): number => {
+  const ch = cluster[0]!;
+  const { charEm } = BOARD_TEXT;
+  if (MARK.test(ch)) return 0;
+  if (/[MWmw@%]/.test(ch)) return charEm.wide;
+  if (/[A-ZÀ-ÞĀ-ž]/.test(ch) && ch === ch.toUpperCase() && ch !== ch.toLowerCase()) return charEm.upper;
+  if (ARABIC.test(ch)) return charEm.arabic;
+  return charEm.other;
+};
+/** Estimated width of a text at a size: an upper bound per character, never an average. */
+export const estimateWidth = (text: string, size: TextSize): number => clusters(text).reduce((w, c) => w + emOf(c), 0) * BOARD_TEXT.font[size];
 
 const ORDER: TextSize[] = ['l', 'm', 's'];
 const usable = BOARD_TEXT.width - 2 * BOARD_TEXT.margin;
-/** How many characters of this size fit on one line of the board. */
-export const charsPerLine = (size: TextSize): number => Math.floor(usable / (BOARD_TEXT.charEm * BOARD_TEXT.font[size]));
-const widthOf = (text: string, size: TextSize) => visibleLength(text) * BOARD_TEXT.charEm * BOARD_TEXT.font[size];
+/** Floating-point slack: 40 × 0.6 × 24 is a hair above 576. */
+const EPSILON = 1e-6;
+/** About how many ordinary characters of this size fit on one line (guidance for the prompt). */
+export const charsPerLine = (size: TextSize): number => Math.floor(usable / (BOARD_TEXT.charEm.other * BOARD_TEXT.font[size]));
 
-/** Greedy word wrap; a word longer than a line is cut into pieces. */
-function wrap(text: string, max: number): string[] {
+/** Greedy word wrap by width; a word wider than a line is cut between clusters (marks stay with their letter). */
+function wrap(text: string, size: TextSize): string[] {
+  const fits = (t: string) => estimateWidth(t, size) <= usable + EPSILON;
   const lines: string[] = [];
   let line = '';
   for (const word of text.split(/\s+/).filter(Boolean)) {
     let rest = word;
-    while (visibleLength(rest) > max) {
+    while (!fits(rest)) {
       if (line) {
         lines.push(line);
         line = '';
       }
-      const chars = [...rest];
-      lines.push(chars.slice(0, max).join(''));
-      rest = chars.slice(max).join('');
+      const parts = clusters(rest);
+      let n = 1;
+      while (n < parts.length && fits(parts.slice(0, n + 1).join(''))) n += 1;
+      lines.push(parts.slice(0, n).join(''));
+      rest = parts.slice(n).join('');
     }
     const next = line ? `${line} ${rest}` : rest;
-    if (visibleLength(next) <= max) line = next;
+    if (fits(next)) line = next;
     else {
       lines.push(line);
       line = rest;
@@ -83,12 +114,12 @@ export function placeText(x: number, y: number, text: string, size: TextSize): P
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   const { width: W, height: H, margin: M, font, descentEm, lineEm, maxLines } = BOARD_TEXT;
-  const fits = ORDER.slice(ORDER.indexOf(size)).find((s) => widthOf(clean, s) <= usable);
-  const lines = fits ? [clean] : wrap(clean, charsPerLine('s')).slice(0, maxLines);
+  const fits = ORDER.slice(ORDER.indexOf(size)).find((s) => estimateWidth(clean, s) <= usable + EPSILON);
+  const lines = fits ? [clean] : wrap(clean, 's').slice(0, maxLines);
   const chosen: TextSize = fits ?? 's';
   const fs = font[chosen];
   const lineHeight = Math.round(fs * lineEm);
-  const widest = Math.max(...lines.map((l) => widthOf(l, chosen)));
+  const widest = Math.max(...lines.map((l) => estimateWidth(l, chosen)));
   // Top of the first line … bottom of the last line's descenders.
   const blockHeight = (lines.length - 1) * lineHeight + fs * (1 + descentEm);
   const left = clamp(x, M, W - M - widest);

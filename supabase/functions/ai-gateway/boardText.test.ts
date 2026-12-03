@@ -1,8 +1,8 @@
 import * as app from '../../../src/features/whiteboard/boardText';
-import { BOARD_TEXT, charsPerLine, placeText, visibleLength, type PlacedText, type TextSize } from './boardText.ts';
+import { BOARD_TEXT, charsPerLine, clusters, estimateWidth, placeText, visibleLength, type PlacedText, type TextSize } from './boardText.ts';
 import { validateBoard } from './schemas.ts';
 
-const { width: W, height: H, margin: M, font, charEm, descentEm } = BOARD_TEXT;
+const { width: W, height: H, margin: M, font, descentEm } = BOARD_TEXT;
 
 /** Every glyph of every line is inside the board margins (generous width estimate, descenders included). */
 function expectInside(lines: PlacedText[]) {
@@ -10,7 +10,7 @@ function expectInside(lines: PlacedText[]) {
     const fs = font[l.size];
     expect(l.x).toBeGreaterThanOrEqual(M);
     expect(l.y).toBeGreaterThanOrEqual(M);
-    expect(l.x + visibleLength(l.text) * charEm * fs).toBeLessThanOrEqual(W - M + 0.5);
+    expect(l.x + estimateWidth(l.text, l.size)).toBeLessThanOrEqual(W - M + 0.5);
     expect(l.y + fs * (1 + descentEm)).toBeLessThanOrEqual(H - M + 0.5);
   }
 }
@@ -64,6 +64,24 @@ describe('board text placement (shared rule)', () => {
   it('cuts a single word longer than a line', () => {
     const lines = placeText(0, 0, 'a'.repeat(charsPerLine('s') * 2 + 5), 's');
     expect(lines.map((l) => l.text.length)).toEqual([charsPerLine('s'), charsPerLine('s'), 5]);
+    expectInside(lines);
+  });
+
+  it('keeps wide Latin text inside, measured with the real widest glyph of the font (Cairo Bold W ≈ 0.90 em)', () => {
+    const CAIRO_BOLD_W = 0.9;
+    for (const size of ['s', 'm', 'l'] as TextSize[]) {
+      const lines = placeText(W, 100, 'W'.repeat(20), size);
+      for (const l of lines) expect(l.x + visibleLength(l.text) * CAIRO_BOLD_W * font[l.size]).toBeLessThanOrEqual(W - M);
+    }
+  });
+
+  it('never separates an Arabic vowel mark from its letter when cutting a long word', () => {
+    const word = 'ب'.repeat(60) + 'َب';
+    expect(clusters('بَب')).toEqual(['بَ', 'ب']);
+    const lines = placeText(0, 0, word, 's');
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.map((l) => l.text).join('')).toBe(word);
+    for (const l of lines) expect(l.text.startsWith('َ')).toBe(false);
     expectInside(lines);
   });
 

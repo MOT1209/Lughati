@@ -133,7 +133,10 @@ describe('Board explanation playback life cycle', () => {
   it.each<SpeechEndReason>(['stopped', 'replaced'])('an interruption (%s) pauses on the same step and never moves on', async (reason) => {
     gateway({ board: LESSON, source: 'ai' });
     await start();
+    speech.stop.mockClear();
     await act(() => ended?.(reason));
+    // The sentence has ended: the lesson must not stop the shared voice (another screen may be talking).
+    expect(speech.stop).not.toHaveBeenCalled();
     expect(screen.getByText('Step 1 of 2')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
     expect(speech.speak).toHaveBeenCalledTimes(1);
@@ -194,6 +197,22 @@ describe('Board explanation playback life cycle', () => {
     expect(speech.speak).not.toHaveBeenCalled();
   }, SLOW);
 
+  it('an answer that arrives while the app is inactive (call, notification centre) is shown paused', async () => {
+    gateway({ board: LESSON, source: 'ai' });
+    const app = AppState as unknown as { currentState: string };
+    const before = app.currentState;
+    await renderRouter({ 'ai/board': AiBoard }, { initialUrl: '/ai/board?topic=x' });
+    app.currentState = 'inactive';
+    try {
+      await fireEvent.press(screen.getByRole('button', { name: 'Explain on the board' }));
+      expect(await screen.findByText('Step 1 of 2')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+      expect(speech.speak).not.toHaveBeenCalled();
+    } finally {
+      app.currentState = before;
+    }
+  }, SLOW);
+
   it('leaving the screen while it plays pauses it, and coming back does not resume', async () => {
     gateway({ board: LESSON, source: 'ai' });
     await renderRouter({ _layout: () => <Stack />, 'ai/board': AiBoard, settings: () => <Text>other screen</Text> }, { initialUrl: '/ai/board?topic=x' });
@@ -202,7 +221,8 @@ describe('Board explanation playback life cycle', () => {
     await act(() => router.push('/settings'));
     expect(await screen.findByText('other screen')).toBeTruthy();
     expect(speech.stop).toHaveBeenCalled();
-    await act(() => ended?.('stopped'));
+    // Even a natural end that arrives right after leaving must not move the lesson on.
+    await act(() => ended?.('done'));
     await act(() => router.back());
     expect(await screen.findByRole('button', { name: 'Play' })).toBeTruthy();
     expect(speech.speak).toHaveBeenCalledTimes(1);

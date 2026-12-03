@@ -1,7 +1,8 @@
 export type ProviderErrorKind = 'rate_limited' | 'timeout' | 'unavailable' | 'invalid_model' | 'auth' | 'bad_response';
 
 export class ProviderError extends Error {
-  constructor(readonly kind: ProviderErrorKind, readonly status = 0) {
+  /** Tokens the provider reported for a failed call (an empty completion still costs its prompt). */
+  constructor(readonly kind: ProviderErrorKind, readonly status = 0, readonly usage: { inputTokens: number; outputTokens: number } | null = null) {
     super(kind);
     this.name = 'ProviderError';
   }
@@ -66,10 +67,11 @@ export async function chat(
       choices?: { message?: { content?: unknown } }[];
       usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
     };
-    const content = data.choices?.[0]?.message?.content;
-    if (typeof content !== 'string' || content.trim() === '') throw new ProviderError('bad_response');
     const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
-    return { text: content.trim(), inputTokens: n(data.usage?.prompt_tokens), outputTokens: n(data.usage?.completion_tokens) };
+    const usage = { inputTokens: n(data.usage?.prompt_tokens), outputTokens: n(data.usage?.completion_tokens) };
+    const content = data.choices?.[0]?.message?.content;
+    if (typeof content !== 'string' || content.trim() === '') throw new ProviderError('bad_response', 0, usage);
+    return { text: content.trim(), ...usage };
   } catch (error) {
     if (error instanceof ProviderError) throw error;
     if ((error as Error)?.name === 'AbortError') throw new ProviderError('timeout');

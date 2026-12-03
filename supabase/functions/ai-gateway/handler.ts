@@ -305,6 +305,11 @@ async function generate<T>(
         return { ok: true, value, model, inputTokens, outputTokens };
       } catch (error) {
         const kind = error instanceof ProviderError ? error.kind : 'unavailable';
+        // A failed call that still reported usage (an empty completion) keeps its tokens; timeouts have none.
+        if (error instanceof ProviderError && error.usage) {
+          inputTokens += error.usage.inputTokens;
+          outputTokens += error.usage.outputTokens;
+        }
         // Only a fixed kind and the HTTP status: provider bodies are never stored.
         detail = `${model.id}: ${kind}${error instanceof ProviderError && error.status ? ` (HTTP ${error.status})` : ''}`;
         if (kind === 'rate_limited') sawRateLimit = true;

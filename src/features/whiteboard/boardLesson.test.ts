@@ -1,5 +1,5 @@
 import { asBoardLesson, BOARD_SIZE, itemStrokes, lessonStrokes } from './boardLesson';
-import { BOARD_TEXT } from './boardText';
+import { BOARD_TEXT, estimateWidth } from './boardText';
 import { INK_COLORS, textSize } from './model';
 
 const ids = () => {
@@ -64,7 +64,8 @@ describe('board lesson text stays on the board (docs/STABILIZATION_AUDIT.md T1)'
     const p = stroke!.points[0]!;
     // The canvas draws the baseline at y + size; descenders reach below it.
     expect(p.y + size * (1 + BOARD_TEXT.descentEm)).toBeLessThanOrEqual(BOARD_SIZE.height);
-    expect(p.x + 'den Hund'.length * BOARD_TEXT.charEm * size).toBeLessThanOrEqual(BOARD_SIZE.width);
+    expect(p.x + estimateWidth('den Hund', 'l')).toBeLessThanOrEqual(BOARD_SIZE.width);
+    expect(size).toBe(BOARD_TEXT.font.l);
   });
 
   it('splits a long Arabic text into several text strokes, one per line', () => {
