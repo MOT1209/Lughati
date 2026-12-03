@@ -8,6 +8,8 @@
 | نموذج مدفوع فقط بـ `allow_paid` صريح في مسار المهمة، والمجاني يسبقه | `ai_task_routing`, `planAttempts` | اختبار |
 | حدّ أقصى **محاولتان** لكل طلب مستخدم؛ إعادة محاولة واحدة فقط بلا احتياطي وللأخطاء العابرة؛ الإخراج غير الصالح ينتقل للاحتياطي ولا يُكرَّر | `handler.ts: generate` | اختبارات |
 | حد يومي ودقيقة لكل مستخدم، **ذرّي على الخادم** (قفل استشاري)، مع تجاوز لكل مستخدم `ai_user_limits` | `ai_reserve()` | `supabase/tests/rls.sql` (نُفِّذ حياً: ok, ok, minute, daily, override) |
+| **ما يُحسب في الحد:** كل طلب محجوز أو انتهى (`reserved/ok/error`) وكل طلب وصل للمزوّد ثم فشل (`invalid`/`unavailable` مع `model_id`): الإخراج غير الصالح والمهلة وخطأ المزوّد لا تُعفى. الفشل قبل أي نموذج (`no_route`, `no_model`) مجاني | `ai_reserve()` (هجرة `20261203000002`)، `usageStats.ts countsAgainstQuota` | `rls.sql`، `gateway.test.ts` «quota accounting» |
+| الرموز تُسجَّل لكل المحاولات، ومنها الإخراج غير الصالح | `handler.ts: generate` | `gateway.test.ts` «quota accounting» |
 | سقوف: رسالة 800، نص كتابة 1200، سجل 6×500، جسم 24KB، مخرجات = الأصغر بين المسار و`AI_MAX_OUTPUT_TOKENS` | `request.ts`, `handler.ts` | اختبارات |
 | مهلة 20 ث لكل استدعاء | `provider.ts` | اختبار |
 | إعادة الاستخدام: تمارين مخزّنة، كاش شرح للأسئلة القصيرة، مقارنة نطق محلية عند التطابق، إحصاءات المخطّط محلية | `handler.ts`, `learnerContext.ts` | اختبارات |

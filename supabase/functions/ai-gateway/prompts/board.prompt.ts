@@ -1,3 +1,4 @@
+import { charsPerLine } from '../boardText.ts';
 import { baseRules, JSON_ONLY, type BuiltPrompt } from './common.ts';
 import { LANG_NAME, type LearnerContext } from '../types.ts';
 import { BOARD } from '../schemas.ts';
@@ -10,7 +11,7 @@ export function boardPrompt(ctx: LearnerContext, message: string): BuiltPrompt {
       baseRules(ctx),
       'Task: explain the learner\'s question as a short whiteboard lesson, like a teacher writing on a board while talking.',
       `Give 2-${BOARD.steps} steps. Each step has "say" (what the teacher says aloud, in the explanation language, max 2 short sentences) and "items" (what appears on the board in that step, max ${BOARD.items}).`,
-      `The board is ${BOARD.width} wide and ${BOARD.height} high; x grows to the right, y grows downwards. Keep everything inside it and do not let items overlap: lay steps out from top to bottom, about 60 apart per text line. A line of size m holds about 25 characters, size l about 16: keep board text short.`,
+      `The board is ${BOARD.width} wide and ${BOARD.height} high; x grows to the right, y grows downwards. Keep everything inside it and do not let items overlap: lay steps out from top to bottom, about 60 apart per text line. x, y of a text is its top-left corner. A line of size m holds about ${charsPerLine('m')} characters, size l about ${charsPerLine('l')}, size s about ${charsPerLine('s')}: keep board text short (longer text is made smaller or split into lines).`,
       `Write ${target} examples on the board, with a short translation next to or under them. Use colours to show the important part (for example the ending that changes).`,
       'Item shapes:',
       '{"t":"text","x":40,"y":40,"text":"der Hund","color":"ink","size":"m"} (size s|m|l; text max 40 characters)',

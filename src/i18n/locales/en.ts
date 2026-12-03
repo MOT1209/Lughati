@@ -530,6 +530,7 @@ export const en: Translation = {
       pause: 'Pause',
       replay: 'From the start',
       save: 'Save to my boards',
+      speechError: 'The device could not read this step aloud. You can read it here and move on with Next.',
     },
     tutor: {
       input: 'Your question',

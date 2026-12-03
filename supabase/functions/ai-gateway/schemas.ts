@@ -1,3 +1,4 @@
+import { placeText } from './boardText.ts';
 import { EXERCISE_TYPES, type ExerciseType } from './types.ts';
 
 /** Extracts the first JSON value from model text (handles ``` fences and chatter around it). */
@@ -195,16 +196,24 @@ export interface BoardLesson {
 const coord = (v: unknown, max: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(max, Math.max(0, v))) : null);
 const colorOf = (v: unknown): BoardColor => (BOARD_COLORS.includes(v as BoardColor) ? (v as BoardColor) : 'ink');
 
-function boardItem(v: unknown): BoardItem | null {
-  if (!isObj(v)) return null;
-  const color = colorOf(v.color);
+/** One item, or several when a text is split into lines so that it stays on the board; [] when unusable. */
+function boardItems(v: unknown): BoardItem[] {
+  if (!isObj(v)) return [];
   if (v.t === 'text') {
+    const color = colorOf(v.color);
     const x = coord(v.x, BOARD.width);
     const y = coord(v.y, BOARD.height);
     const text = str(v.text, BOARD.text);
     const size = v.size === 's' || v.size === 'l' ? v.size : 'm';
-    return x === null || y === null || !text ? null : { t: 'text', x, y, text, color, size };
+    if (x === null || y === null || !text) return [];
+    return placeText(x, y, text, size).map((p) => ({ t: 'text', ...p, color }));
   }
+  const item = boardItem(v);
+  return item ? [item] : [];
+}
+
+function boardItem(v: Record<string, unknown>): BoardItem | null {
+  const color = colorOf(v.color);
   if (v.t === 'line' || v.t === 'arrow') {
     const [x1, y1, x2, y2] = [coord(v.x1, BOARD.width), coord(v.y1, BOARD.height), coord(v.x2, BOARD.width), coord(v.y2, BOARD.height)];
     return x1 === null || y1 === null || x2 === null || y2 === null ? null : { t: v.t, x1, y1, x2, y2, color };
@@ -229,7 +238,7 @@ export function validateBoard(raw: unknown): BoardLesson | null {
     if (!isObj(step)) return null;
     const say = str(step.say, BOARD.say);
     if (!say) return null;
-    const items = Array.isArray(step.items) ? step.items.slice(0, BOARD.items).map(boardItem).filter((i): i is BoardItem => i !== null) : [];
+    const items = Array.isArray(step.items) ? step.items.slice(0, BOARD.items).flatMap(boardItems) : [];
     steps.push({ say, items });
   }
   return steps.some((s) => s.items.length > 0) ? { title, steps } : null;

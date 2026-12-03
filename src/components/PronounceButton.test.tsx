@@ -34,7 +34,7 @@ describe('PronounceButton', () => {
     expect(speech.calls).toEqual([expect.objectContaining({ text: 'Hallo', language: 'de' })]);
     expect(screen.getByRole('button', { name: 'Listen to Hallo' })).toHaveProp('accessibilityState', { busy: true });
 
-    await act(() => speech.calls[0]!.callbacks?.onEnd?.());
+    await act(() => speech.calls[0]!.callbacks?.onEnd?.('done'));
     expect(screen.getByRole('button', { name: 'Listen to Hallo' })).toHaveProp('accessibilityState', { busy: false });
   });
 

@@ -1,5 +1,5 @@
 import { compareWords } from './diff.ts';
-import { aggregateModelStats, aggregateUsage } from './usageStats.ts';
+import { aggregateModelStats, aggregateUsage, countsAgainstQuota } from './usageStats.ts';
 import { callerFromUser, handleHealthCheck, handleRequest, withExtra, type Deps, type GatewayEnv } from './handler.ts';
 import { chat, ProviderError } from './provider.ts';
 import { isUsable, MAX_ATTEMPTS, planAttempts } from './registry.ts';
@@ -987,5 +987,82 @@ describe('tutor board lessons', () => {
     const { d } = deps(store, () => ({ content: 'just prose' }));
     const res = await handleRequest({ body: tutorBody('hi', { format: 'board' }), caller }, d);
     expect(res).toEqual({ status: 502, body: { error: 'invalid_output' } });
+  });
+});
+
+// docs/STABILIZATION_AUDIT.md Q1/Q2: provider work that fails still counts and its tokens are kept.
+describe('quota accounting', () => {
+  const counted = (logs: { status: string; model?: string }[]) => logs.filter((l) => countsAgainstQuota(l.status, l.model)).length;
+  const writingBody = { feature: 'writing', context: ctx, payload: { text: 'Ich bin gehen Schule' } };
+  const good = { correctedText: 'Ich gehe zur Schule', corrections: [], improvedVersion: 'Ich gehe zur Schule.' };
+
+  it('counts in-flight, finished and provider-reached rows; failures before any model are free', () => {
+    expect(countsAgainstQuota('reserved', null)).toBe(true);
+    expect(countsAgainstQuota('ok', 'a')).toBe(true);
+    expect(countsAgainstQuota('error', null)).toBe(true);
+    expect(countsAgainstQuota('invalid', 'a')).toBe(true);
+    expect(countsAgainstQuota('unavailable', 'a')).toBe(true);
+    expect(countsAgainstQuota('unavailable', null)).toBe(false);
+    expect(countsAgainstQuota('rate_limited', null)).toBe(false);
+    expect(countsAgainstQuota('cache_hit', null)).toBe(false);
+  });
+
+  it('a successful request records its tokens and counts once', async () => {
+    const { s, store } = fakeStore([model('a')], { writing: { fallbackModel: null } });
+    await handleRequest({ body: writingBody, caller }, deps(store, () => ({ content: JSON.stringify(good), usage: [30, 12] })).d);
+    expect(s.logs).toEqual([expect.objectContaining({ status: 'ok', model: 'a', inT: 30, outT: 12 })]);
+    expect(counted(s.logs)).toBe(1);
+  });
+
+  it('invalid structured output keeps the tokens of every attempt and counts against the limit', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')], { writing: { fallbackModel: 'b' } });
+    const { d, calls } = deps(store, () => ({ content: 'prose, not JSON', usage: [40, 20] }));
+    const res = await handleRequest({ body: writingBody, caller }, d);
+    expect(res.status).toBe(502);
+    expect(calls).toEqual(['a-remote', 'b-remote']);
+    expect(s.logs).toEqual([expect.objectContaining({ status: 'invalid', model: 'b', inT: 80, outT: 40 })]);
+    expect(counted(s.logs)).toBe(1);
+  });
+
+  it('a success after an invalid first attempt records both attempts', async () => {
+    const { s, store } = fakeStore([model('a'), model('b')], { writing: { fallbackModel: 'b' } });
+    const script = (m: string) => (m === 'a-remote' ? { content: 'nope', usage: [40, 20] as [number, number] } : { content: JSON.stringify(good), usage: [30, 10] as [number, number] });
+    await handleRequest({ body: writingBody, caller }, deps(store, script).d);
+    expect(s.logs).toEqual([expect.objectContaining({ status: 'ok', model: 'b', inT: 70, outT: 30 })]);
+  });
+
+  it.each([
+    ['a provider error', () => ({ status: 500 }), [0, 0]],
+    ['an empty response (usage is still reported and kept)', () => ({ content: '   ', usage: [11, 0] as [number, number] }), [11, 0]],
+    ['a timeout', () => 'hang' as const, [0, 0]],
+  ])('%s reached the provider, so it counts', async (_name, script, [inT, outT]) => {
+    const { s, store } = fakeStore([model('a')], { writing: { fallbackModel: null } });
+    const res = await handleRequest({ body: writingBody, caller }, deps(store, script as Script).d);
+    expect(res.status).toBe(503);
+    expect(s.logs).toEqual([expect.objectContaining({ status: 'unavailable', model: 'a', inT, outT })]);
+    expect(counted(s.logs)).toBe(1);
+  });
+
+  it('a request with no usable model is logged without a model and does not count', async () => {
+    const { s, store } = fakeStore([model('a', { enabled: false }), model('b', { enabled: false })]);
+    await handleRequest({ body: writingBody, caller }, deps(store, () => ({})).d);
+    expect(s.logs).toEqual([expect.objectContaining({ status: 'unavailable', code: 'no_model' })]);
+    expect(counted(s.logs)).toBe(0);
+  });
+
+  it('repeated invalid board answers each count, so they cannot bypass the limit', async () => {
+    const { s, store } = fakeStore([model('a')], { tutor: { fallbackModel: null } });
+    const { d } = deps(store, () => ({ content: 'just prose' }));
+    for (let i = 0; i < 3; i += 1) await handleRequest({ body: tutorBody('hi', { format: 'board' }), caller }, d);
+    expect(counted(s.logs)).toBe(3);
+    expect(s.logs.every((l) => l.status === 'invalid' && (l.inT ?? 0) > 0)).toBe(true);
+  });
+
+  it('pronunciation without advice still records the provider attempt', async () => {
+    const { s, store } = fakeStore([model('a')], { pronunciation: { fallbackModel: null } });
+    const body = { feature: 'pronunciation', context: ctx, payload: { target: 'Ich gehe nach Hause', transcript: 'Ich geh nach Haus' } };
+    const res = await handleRequest({ body, caller }, deps(store, () => ({ content: 'nope', usage: [9, 3] })).d);
+    expect(res.status).toBe(200);
+    expect(s.logs.at(-1)).toMatchObject({ status: 'unavailable', model: 'a', inT: 9, outT: 3 });
   });
 });

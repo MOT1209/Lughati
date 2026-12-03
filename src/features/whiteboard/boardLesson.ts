@@ -1,3 +1,4 @@
+import { placeText } from './boardText';
 import { INK_COLORS, LIMITS, PEN_WIDTHS, type Stroke } from './model';
 
 /**
@@ -34,14 +35,24 @@ const num = (v: unknown, max: number): number | null => (typeof v === 'number' &
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim().length > 0 ? v.trim().slice(0, max) : null);
 const colorOf = (v: unknown): BoardColor => (typeof v === 'string' && v in INK ? (v as BoardColor) : 'ink');
 
-function asItem(v: unknown): BoardItem | null {
-  if (!isObj(v)) return null;
+/** One item as sent, or several when a long text is split into lines; [] when unusable. */
+function asItems(v: unknown): BoardItem[] {
+  if (!isObj(v)) return [];
+  if (v.t === 'text') {
+    const color = colorOf(v.color);
+    const { width: W, height: H } = BOARD_SIZE;
+    const [x, y, s] = [num(v.x, W), num(v.y, H), text(v.text, LIMITS.textLength)];
+    if (x === null || y === null || !s) return [];
+    // Kept fully on the board (also for an answer from a gateway that did not place it yet).
+    return placeText(x, y, s, v.size === 's' || v.size === 'l' ? v.size : 'm').map((p) => ({ t: 'text', ...p, color }));
+  }
+  const item = asItem(v);
+  return item ? [item] : [];
+}
+
+function asItem(v: Record<string, unknown>): BoardItem | null {
   const color = colorOf(v.color);
   const { width: W, height: H } = BOARD_SIZE;
-  if (v.t === 'text') {
-    const [x, y, s] = [num(v.x, W), num(v.y, H), text(v.text, LIMITS.textLength)];
-    return x === null || y === null || !s ? null : { t: 'text', x, y, text: s, color, size: v.size === 's' || v.size === 'l' ? v.size : 'm' };
-  }
   if (v.t === 'line' || v.t === 'arrow') {
     const [x1, y1, x2, y2] = [num(v.x1, W), num(v.y1, H), num(v.x2, W), num(v.y2, H)];
     return x1 === null || y1 === null || x2 === null || y2 === null ? null : { t: v.t, x1, y1, x2, y2, color };
@@ -61,7 +72,7 @@ export function asBoardLesson(v: unknown): BoardLesson | null {
     if (!isObj(raw)) continue;
     const say = text(raw.say, 300);
     if (!say) continue;
-    const items = Array.isArray(raw.items) ? raw.items.slice(0, MAX_ITEMS).map(asItem).filter((i): i is BoardItem => i !== null) : [];
+    const items = Array.isArray(raw.items) ? raw.items.slice(0, MAX_ITEMS).flatMap(asItems) : [];
     steps.push({ say, items });
   }
   if (!steps.some((s) => s.items.length > 0)) return null;

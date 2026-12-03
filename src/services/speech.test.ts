@@ -40,6 +40,7 @@ describe('DeviceSpeechService', () => {
     optionsOf().onDone?.();
     optionsOf().onStopped?.();
     expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onEnd).toHaveBeenCalledWith('done');
   });
 
   it('ends the previous word when a new one starts or speech is stopped', () => {
@@ -49,9 +50,11 @@ describe('DeviceSpeechService', () => {
     service.speak('Hallo', 'de', { onEnd: first });
     service.speak('Danke', 'de', { onEnd: second });
     expect(first).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledWith('replaced');
     expect(second).not.toHaveBeenCalled();
     service.stop();
     expect(second).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledWith('stopped');
     expect(Speech.stop).toHaveBeenCalled();
   });
 
@@ -60,6 +63,7 @@ describe('DeviceSpeechService', () => {
     new DeviceSpeechService().speak('Merhaba', 'tr', { onEnd });
     optionsOf().onError?.(new Error('no engine'));
     expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onEnd).toHaveBeenCalledWith('error');
   });
 
   it('knows which languages have a voice, and asks the device only once', async () => {
@@ -139,6 +143,8 @@ describe('speech and the app lifecycle', () => {
     listeners.forEach((listener) => listener('background'));
     expect(Speech.stop).toHaveBeenCalled();
     expect(onEnd).toHaveBeenCalledTimes(1);
+    // An interruption, never a natural end: a sequence (the board lesson) must not move on.
+    expect(onEnd).toHaveBeenCalledWith('stopped');
     spy.mockRestore();
   });
 });

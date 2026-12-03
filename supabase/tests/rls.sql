@@ -140,6 +140,15 @@ begin
   insert into public.ai_user_limits (user_id, daily_requests) select b, 5 from _ids;
   select * into r from public.ai_reserve((select b from _ids), 'tutor', 1, 50);
   if r.outcome <> 'ok' then raise exception 'FAILED: per-user limit override ignored (%)', r.outcome; end if;
+  -- Bob now has 2 counted rows (ok + reserved) of 5. Provider work that failed (a model is set) counts;
+  -- a failure before any model was tried does not (20261203000002).
+  insert into public.ai_usage_logs (user_id, feature, status, model_id) select b, 'tutor', 'invalid', 'm' from _ids;
+  insert into public.ai_usage_logs (user_id, feature, status, model_id) select b, 'tutor', 'unavailable', 'm' from _ids;
+  insert into public.ai_usage_logs (user_id, feature, status, error_code) select b, 'tutor', 'unavailable', 'no_model' from _ids, generate_series(1, 5);
+  select * into r from public.ai_reserve((select b from _ids), 'tutor', 1, 50);
+  if r.outcome <> 'ok' then raise exception 'FAILED: failures before any model call counted against the limit (%)', r.outcome; end if;
+  select * into r from public.ai_reserve((select b from _ids), 'tutor', 1, 50);
+  if r.outcome <> 'daily' then raise exception 'FAILED: invalid/failed provider calls not counted (%)', r.outcome; end if;
   select count(*) into n from public.ai_usage_logs where user_id = (select a from _ids) and status = 'rate_limited';
   if n <> 1 then raise exception 'FAILED: rate-limited request not logged'; end if;
 end $$;
