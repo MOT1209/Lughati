@@ -39,6 +39,8 @@ describe('translations', () => {
     expect(i18n.t('home.streakDays', { count: 7 })).toBe('7 أيام');
     expect(i18n.t('home.streakDays', { count: 11 })).toBe('11 يوماً');
     expect(i18n.t('home.streakDays', { count: 100 })).toBe('100 يوم');
+    expect(i18n.t('home.recDailyGoal', { count: 5 })).toBe('تتبقى لك 5 دقائق للوصول إلى هدف اليوم.');
+    expect(i18n.t('home.recDailyGoal', { count: 2 })).toBe('تتبقى لك دقيقتان للوصول إلى هدف اليوم.');
   });
 });
 
