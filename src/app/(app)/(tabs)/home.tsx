@@ -26,7 +26,7 @@ function recommendationText(t: TFunction, recommendation: Recommendation): strin
   const params = recommendation.params ?? {};
   switch (recommendation.kind) {
     case 'daily-goal':
-      return t('home.recDailyGoal', { minutes: params.minutes ?? 0 });
+      return t('home.recDailyGoal', { count: params.minutes ?? 0 });
     case 'review-due':
       return t('home.recReviewDue', { count: params.count ?? 0 });
     case 'retry-lesson':
