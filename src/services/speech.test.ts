@@ -1,7 +1,7 @@
 import * as Speech from 'expo-speech';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { DeviceSpeechService, pickVoice, SPEECH_LANGUAGE_TAGS, SPEECH_RATE, voiceMatches } from './speech';
+import { DeviceSpeechService, pickVoice, speechDeadlineMs, splitForSpeech, SPEECH_LANGUAGE_TAGS, SPEECH_RATE, voiceMatches, WEB_CHUNK_CHARS } from './speech';
 
 const speak = Speech.speak as jest.Mock;
 const voices = Speech.getAvailableVoicesAsync as jest.Mock;
@@ -146,5 +146,101 @@ describe('speech and the app lifecycle', () => {
     // An interruption, never a natural end: a sequence (the board lesson) must not move on.
     expect(onEnd).toHaveBeenCalledWith('stopped');
     spy.mockRestore();
+  });
+});
+
+// docs/STABILIZATION_AUDIT.md W1: Chrome stops a long utterance after ~15 s without an end event.
+describe('long text and engines that never report the end', () => {
+  const LONG =
+    'Im Deutschen ändert sich der Artikel im Akkusativ nur beim Maskulinum: der Hund wird zu den Hund. ' +
+    'Bei femininen und neutralen Nomen bleibt der Artikel gleich, zum Beispiel die Katze und das Kind. ' +
+    'Merke dir also: nur der wird zu den, alles andere bleibt, wie es ist, z.B. bei 3.5 Euro.';
+
+  it('splits only text longer than a piece, at sentence ends, and keeps every word in order', () => {
+    expect(splitForSpeech('  der   Hund  ')).toEqual(['der Hund']);
+    expect(splitForSpeech('   ')).toEqual([]);
+    const pieces = splitForSpeech(LONG);
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const p of pieces) expect(p.length).toBeLessThanOrEqual(WEB_CHUNK_CHARS);
+    expect(pieces.join(' ')).toBe(LONG);
+    expect(pieces.some((p) => p.includes('z.B. bei 3.5 Euro.'))).toBe(true);
+  });
+
+  it('splits Arabic at its own punctuation, then between words', () => {
+    const arabic = 'المفعول به في الألمانية يغيّر أداة التعريف، أما المؤنث والمحايد فلا يتغيران؟ '.repeat(4);
+    const pieces = splitForSpeech(arabic, 60);
+    for (const p of pieces) expect(p.length).toBeLessThanOrEqual(60);
+    expect(pieces.join(' ')).toBe(arabic.trim());
+  });
+
+  it('on the web reads the pieces one after another and ends once, with done, after the last', () => {
+    const onEnd = jest.fn();
+    new DeviceSpeechService(true).speak(LONG, 'de', { onEnd });
+    const count = splitForSpeech(LONG).length;
+    for (let i = 0; i < count; i += 1) {
+      expect(speak).toHaveBeenCalledTimes(i + 1);
+      expect(onEnd).not.toHaveBeenCalled();
+      optionsOf(i).onDone?.();
+      optionsOf(i).onDone?.(); // a duplicate event never skips a piece
+    }
+    expect(speak).toHaveBeenCalledTimes(count);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onEnd).toHaveBeenCalledWith('done');
+  });
+
+  it('stops the sequence when a piece is interrupted', () => {
+    const onEnd = jest.fn();
+    const service = new DeviceSpeechService(true);
+    service.speak(LONG, 'de', { onEnd });
+    optionsOf(0).onDone?.();
+    service.stop();
+    optionsOf(1).onDone?.();
+    expect(speak).toHaveBeenCalledTimes(2);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onEnd).toHaveBeenCalledWith('stopped');
+  });
+
+  it('native engines get the text whole', () => {
+    new DeviceSpeechService(false).speak(LONG, 'de');
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak.mock.calls[0]![0]).toBe(LONG);
+  });
+
+  it('ends as an error when the engine never reports the end, instead of waiting forever', () => {
+    jest.useFakeTimers();
+    try {
+      const onEnd = jest.fn();
+      new DeviceSpeechService(false).speak('Hallo', 'de', { onEnd });
+      jest.advanceTimersByTime(speechDeadlineMs('Hallo') - 1);
+      expect(onEnd).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      expect(onEnd).toHaveBeenCalledWith('error');
+      expect(Speech.stop).toHaveBeenCalled();
+      optionsOf().onDone?.(); // a late end changes nothing
+      expect(onEnd).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a slow voice is never cut off: the deadline is far above normal reading time', () => {
+    // Normal speech is 12–15 characters a second; the deadline allows 4.
+    expect(speechDeadlineMs('x'.repeat(WEB_CHUNK_CHARS))).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it('a finished, replaced or stopped utterance leaves no deadline behind', () => {
+    jest.useFakeTimers();
+    try {
+      const service = new DeviceSpeechService(false);
+      const first = jest.fn();
+      service.speak('Hallo', 'de', { onEnd: first });
+      optionsOf(0).onDone?.();
+      service.speak('Danke', 'de');
+      service.stop();
+      expect(jest.getTimerCount()).toBe(0);
+      expect(first).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
