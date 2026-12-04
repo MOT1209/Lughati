@@ -17,6 +17,9 @@ import {
 import type { ExerciseType } from './exerciseTypes';
 import { EXERCISE_TYPES } from './exerciseTypes';
 
+/** Advertised by a gateway that understands `format: 'board'` (supabase/functions/ai-gateway/handler.ts CAPABILITIES). */
+export const BOARD_CAPABILITY = 'tutor.board';
+
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
 /** Trims and bounds user text before it leaves the device; the server validates again. */
@@ -48,7 +51,16 @@ export async function askTutor(ctx: AIContext, message: string, conversationId?:
 
 /** The tutor explains on the whiteboard: steps to draw and read aloud (one-off, not a conversation). */
 export async function explainOnBoard(ctx: AIContext, message: string): Promise<BoardLesson> {
-  const data = await getAIGateway().call('tutor', ctx, { message: cleanInput(message, AI_LIMITS.message), format: 'board' });
+  const gateway = getAIGateway();
+  // Only a gateway that says it understands board requests gets one: an older version would store
+  // it as an ordinary tutor conversation and spend the learner's quota (docs/API_COMPATIBILITY_REPORT.md).
+  if (gateway.capabilities) {
+    const caps = await gateway.capabilities();
+    if (caps === null) throw new AIError('network');
+    if (!caps.includes(BOARD_CAPABILITY)) throw new AIError('unsupported');
+  }
+  const data = await gateway.call('tutor', ctx, { message: cleanInput(message, AI_LIMITS.message), format: 'board' });
+  if (isObj(data) && data.board === undefined && typeof data.text === 'string') throw new AIError('unsupported');
   const lesson = isObj(data) ? asBoardLesson(data.board) : null;
   return lesson ?? bad();
 }

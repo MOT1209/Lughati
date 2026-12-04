@@ -9,6 +9,11 @@ export interface AIGateway {
   call(feature: AIFeature, context: AIContext, payload: Record<string, unknown>): Promise<unknown>;
   /** Which features the administrator has switched on; null when unknown (offline, no backend). */
   featureStatus?(): Promise<Partial<Record<AIFeature, boolean>> | null>;
+  /**
+   * Request formats the server version offers (e.g. 'tutor.board'); [] from a server that predates
+   * them, null when the server could not be asked. A gateway without this method is trusted as is.
+   */
+  capabilities?(): Promise<readonly string[] | null>;
 }
 
 const TIMEOUT_MS = 30_000;
@@ -33,10 +38,36 @@ export class RemoteAIGateway implements AIGateway {
     }
   }
 
-  async featureStatus(): Promise<Partial<Record<AIFeature, boolean>> | null> {
+  /** Asked once per app session; a failed answer is not kept, so the next call asks again. */
+  private caps: Promise<readonly string[] | null> | null = null;
+
+  capabilities(): Promise<readonly string[] | null> {
+    const pending = (this.caps ??= this.statusBody().then((data) => {
+      if (!data) return null;
+      const list = (data as { capabilities?: unknown }).capabilities;
+      return Array.isArray(list) ? list.filter((c): c is string => typeof c === 'string') : [];
+    }));
+    return pending.then((caps) => {
+      if (caps === null && this.caps === pending) this.caps = null;
+      return caps;
+    });
+  }
+
+  private async statusBody(): Promise<object | null> {
     try {
       const { data, error } = await this.client.functions.invoke('ai-gateway', { body: { status: 'features' } });
-      if (error || !data || typeof data !== 'object') return null;
+      // A gateway older than the status question rejects it as a bad request: it answered, it just offers nothing.
+      if (error) return (error as { context?: { status?: number } }).context?.status === 400 ? {} : null;
+      return !data || typeof data !== 'object' ? null : data;
+    } catch {
+      return null;
+    }
+  }
+
+  async featureStatus(): Promise<Partial<Record<AIFeature, boolean>> | null> {
+    try {
+      const data = await this.statusBody();
+      if (!data) return null;
       const features = (data as { features?: unknown }).features;
       if (!features || typeof features !== 'object') return null;
       const out: Partial<Record<AIFeature, boolean>> = {};

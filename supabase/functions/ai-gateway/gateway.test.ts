@@ -694,7 +694,7 @@ describe('gateway: feature switches and panel limits', () => {
     const { s, store } = fakeStore([model('a')]);
     s.features.set('quiz', { feature: 'quiz', enabled: false, temperature: 0.3 });
     const res = await handleRequest({ body: { status: 'features' }, caller }, deps(store, () => ({})).d);
-    expect(res).toEqual({ status: 200, body: { features: { tutor: true, speaking: true, writing: true, quiz: false, pronunciation: true, planner: true } } });
+    expect(res).toEqual({ status: 200, body: { features: { tutor: true, speaking: true, writing: true, quiz: false, pronunciation: true, planner: true }, capabilities: ['tutor.board'] } });
     expect((await handleRequest({ body: { status: 'features' }, caller: null }, deps(store, () => ({})).d)).status).toBe(401);
   });
   it('uses the panel limits and temperature over the environment defaults', async () => {
@@ -976,7 +976,9 @@ describe('tutor board lessons', () => {
     const body = tutorBody('Was ist der Akkusativ?', { format: 'board' });
     const res = await handleRequest({ body, caller }, d);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ board: { title: 'Akkusativ', steps: [{ say: 'هذا هو المفعول به.' }] }, source: 'ai', model: 'a' });
+    expect(res.body).toMatchObject({ format: 'board', board: { title: 'Akkusativ', steps: [{ say: 'هذا هو المفعول به.' }] }, source: 'ai', model: 'a' });
+    expect(res.body).not.toHaveProperty('conversationId');
+    expect(s.conversations.size).toBe(0);
     expect(s.messages).toHaveLength(0);
     await handleRequest({ body, caller }, d);
     expect(calls).toHaveLength(2);
