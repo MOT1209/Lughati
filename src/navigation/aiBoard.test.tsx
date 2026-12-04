@@ -84,6 +84,33 @@ describe('Board explanation', () => {
     expect(speech.speak).toHaveBeenCalledTimes(2);
   }, SLOW);
 
+  it('without a voice for the language reads nothing and lets the learner move by hand (W2)', async () => {
+    registerSpeechService({ ...speech, supports: async () => false });
+    gateway({ board: LESSON, source: 'ai' });
+    await renderRouter({ 'ai/board': AiBoard }, { initialUrl: '/ai/board?topic=Akkusativ' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Explain on the board' }));
+
+    expect(await screen.findByText('Der Akkusativ')).toBeTruthy();
+    expect(screen.getByText('Your device has no voice for this language. Read the steps here and move with Previous and Next.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+    expect(speech.speak).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Step 2 of 2')).toBeTruthy();
+    expect(screen.getByText('Then an example.')).toBeTruthy();
+    expect(speech.speak).not.toHaveBeenCalled();
+  }, SLOW);
+
+  it('reads aloud when the device cannot tell whether it has a voice', async () => {
+    registerSpeechService({ ...speech, supports: async () => null });
+    gateway({ board: LESSON, source: 'ai' });
+    await renderRouter({ 'ai/board': AiBoard }, { initialUrl: '/ai/board?topic=Akkusativ' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Explain on the board' }));
+    expect(await screen.findByText('Der Akkusativ')).toBeTruthy();
+    expect(speech.speak).toHaveBeenLastCalledWith('First the article changes.', 'ar', expect.anything());
+    expect(screen.queryByText('Your device has no voice for this language. Read the steps here and move with Previous and Next.')).toBeNull();
+  }, SLOW);
+
   it('lets the learner step back by hand, which stops the reading', async () => {
     gateway({ board: LESSON, source: 'ai' });
     await renderRouter({ 'ai/board': AiBoard }, { initialUrl: '/ai/board' });

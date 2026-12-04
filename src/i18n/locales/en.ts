@@ -531,6 +531,7 @@ export const en: Translation = {
       pause: 'Pause',
       replay: 'From the start',
       save: 'Save to my boards',
+      noVoice: 'Your device has no voice for this language. Read the steps here and move with Previous and Next.',
       speechError: 'The device could not read this step aloud. You can read it here and move on with Next.',
     },
     tutor: {
