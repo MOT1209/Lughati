@@ -1,5 +1,5 @@
 import * as Speech from 'expo-speech';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import type { LanguageCode } from '@/types';
 
@@ -45,6 +45,56 @@ export function voiceMatches(voiceLanguage: string, language: LanguageCode): boo
   return voiceLanguage.toLowerCase().split(/[-_]/)[0] === language;
 }
 
+/** Longest piece handed to a web engine at once: about 10 s of speech, under Chrome's ~15 s cut-off. */
+export const WEB_CHUNK_CHARS = 120;
+
+/**
+ * Splits text into pieces of at most `max` characters for the engine: at sentence ends first,
+ * then at commas, then between words (a single word longer than `max` stays whole). Short pieces
+ * are joined again so that the speech does not become choppy. Empty text gives no pieces.
+ */
+export function splitForSpeech(text: string, max = WEB_CHUNK_CHARS): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= max) return [clean];
+  // A break only at punctuation followed by a space (or the end): "3.5" and "z.B." stay whole.
+  const sentences = clean.match(/.+?(?:[.!?؟…]+(?=\s|$)|$)/g) ?? [clean];
+  const pieces: string[] = [];
+  for (const sentence of sentences.map((x) => x.trim()).filter(Boolean)) {
+    if (sentence.length <= max) {
+      pieces.push(sentence);
+      continue;
+    }
+    for (const clause of (sentence.match(/.+?(?:[,،;؛]+(?=\s|$)|$)/g) ?? [sentence]).map((x) => x.trim()).filter(Boolean)) {
+      if (clause.length <= max) {
+        pieces.push(clause);
+        continue;
+      }
+      let line = '';
+      for (const word of clause.split(' ')) {
+        if (line && line.length + 1 + word.length > max) {
+          pieces.push(line);
+          line = word;
+        } else line = line ? `${line} ${word}` : word;
+      }
+      if (line) pieces.push(line);
+    }
+  }
+  const joined: string[] = [];
+  for (const piece of pieces) {
+    const last = joined[joined.length - 1];
+    if (last !== undefined && last.length + 1 + piece.length <= max) joined[joined.length - 1] = `${last} ${piece}`;
+    else joined.push(piece);
+  }
+  return joined;
+}
+
+/**
+ * How long one piece may take before the engine is considered stuck: generous (4 characters a
+ * second at the slow learner rate, plus start-up time), so a slow voice is never cut off.
+ */
+export const speechDeadlineMs = (text: string): number => 5_000 + text.length * 250;
+
 interface VoiceInfo {
   identifier: string;
   language: string;
@@ -73,7 +123,12 @@ export class DeviceSpeechService implements SpeechService {
   private voiceList: VoiceInfo[] = [];
   private ending: ((reason: SpeechEndReason) => void) | null = null;
 
-  constructor() {
+  /**
+   * `chunked`: read long text piece by piece (the web: Chrome stops a long utterance after about
+   * 15 s without an end event). Every piece is also guarded by a deadline on every platform: an
+   * engine that never reports the end makes the utterance end as `error` instead of waiting forever.
+   */
+  constructor(private readonly chunked = Platform.OS === 'web') {
     AppState.addEventListener('change', (state) => {
       // A voice installed in the system settings meanwhile counts once the learner is back.
       if (state === 'active') this.voices = null;
@@ -110,15 +165,45 @@ export class DeviceSpeechService implements SpeechService {
     this.ending = end;
     Speech.stop().catch(() => undefined);
     const voice = pickVoice(this.voiceList, language);
-    Speech.speak(text, {
-      language: SPEECH_LANGUAGE_TAGS[language],
-      ...(voice ? { voice } : {}),
-      rate: SPEECH_RATE,
-      onDone: () => end('done'),
-      onStopped: () => end('stopped'),
-      onError: () => end('error'),
-    });
+    const split = this.chunked ? splitForSpeech(text) : [];
+    const pieces = split.length > 0 ? split : [text];
+    const play = (index: number) => {
+      if (ended) return;
+      if (index >= pieces.length) {
+        end('done');
+        return;
+      }
+      const piece = pieces[index]!;
+      let finished = false;
+      const settle = (reason: SpeechEndReason) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        if (reason === 'done') play(index + 1);
+        else end(reason);
+      };
+      const timer = setTimeout(() => {
+        if (finished || ended) return;
+        Speech.stop().catch(() => undefined);
+        settle('error');
+      }, speechDeadlineMs(piece));
+      Speech.speak(piece, {
+        language: SPEECH_LANGUAGE_TAGS[language],
+        ...(voice ? { voice } : {}),
+        rate: SPEECH_RATE,
+        onDone: () => settle('done'),
+        onStopped: () => settle('stopped'),
+        onError: () => settle('error'),
+      });
+      this.cancelTimer = () => {
+        finished = true;
+        clearTimeout(timer);
+      };
+    };
+    play(0);
   }
+
+  private cancelTimer: (() => void) | null = null;
 
   stop(): void {
     this.finishCurrent('stopped');
@@ -127,6 +212,8 @@ export class DeviceSpeechService implements SpeechService {
 
   /** The engine does not always report a replaced utterance as stopped: end it here. */
   private finishCurrent(reason: SpeechEndReason) {
+    this.cancelTimer?.();
+    this.cancelTimer = null;
     this.ending?.(reason);
   }
 }
