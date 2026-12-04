@@ -76,7 +76,11 @@ export default function AiBoard() {
               {t('ai.board.step', { n: step + 1, total: last + 1 })}
             </Text>
             <Text accessibilityLiveRegion="polite">{lesson.data.steps[step]!.say}</Text>
-            {board.speechFailed ? (
+            {board.noVoice ? (
+              <Text variant="small" color="textSecondary">
+                {t('ai.board.noVoice')}
+              </Text>
+            ) : board.speechFailed ? (
               <Text variant="small" color="textSecondary">
                 {t('ai.board.speechError')}
               </Text>
@@ -84,7 +88,7 @@ export default function AiBoard() {
           </Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
             <Button title={t('ai.board.previous')} variant="secondary" icon="chevron-back" iconDirectional disabled={step === 0} onPress={() => board.goTo(step - 1)} />
-            {mode === 'playing' ? (
+            {board.noVoice ? null : mode === 'playing' ? (
               <Button title={t('ai.board.pause')} variant="secondary" icon="pause" onPress={board.pause} />
             ) : (
               <Button title={mode === 'finished' ? t('ai.board.replay') : t('ai.board.play')} icon={mode === 'finished' ? 'refresh' : 'play'} iconDirectional={mode !== 'finished'} onPress={board.play} />

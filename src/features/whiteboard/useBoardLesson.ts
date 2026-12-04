@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { useAiAction } from '@/hooks/useAiAction';
+import { useSpeechSupport } from '@/hooks/useSpeechSupport';
 import { explainOnBoard, type AIContext } from '@/services/ai';
 import { getSpeechService, type SpeechEndReason } from '@/services/speech';
 import type { LanguageCode } from '@/types';
@@ -31,7 +32,10 @@ export interface LoadedLesson {
  *   and an answer that arrives while the screen is not focused is shown paused, never played;
  * - only a sentence read to its end ('done') moves to the next step; any interruption pauses;
  * - leaving the screen or the app pauses and stops the voice; nothing resumes on its own;
- * - one save at a time, and never while a request is running.
+ * - one save at a time, and never while a request is running;
+ * - when the device reports no voice for the language, nothing is read aloud (another language's
+ *   voice would read it wrongly or the engine would stay silent while the steps move on): the
+ *   lesson stays paused and the learner moves with Previous/Next (`noVoice`).
  */
 export function useBoardLesson(context: AIContext | null, language: LanguageCode) {
   const [lesson, setLesson] = useState<LoadedLesson | null>(null);
@@ -39,6 +43,7 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
   const [mode, setMode] = useState<PlaybackMode>('paused');
   const [speechFailed, setSpeechFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const noVoice = !useSpeechSupport(language);
   const savingRef = useRef(false);
   const request = useRef(0);
   const utterance = useRef(0);
@@ -85,7 +90,7 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
 
   // While playing: read the current step; only its natural end moves on.
   useEffect(() => {
-    if (!lesson || mode !== 'playing') return;
+    if (!lesson || mode !== 'playing' || noVoice) return;
     const mine = ++utterance.current;
     speaking.current = mine;
     getSpeechService().speak(lesson.data.steps[step]!.say, language, {
@@ -106,7 +111,7 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
       utterance.current += 1;
       release();
     };
-  }, [lesson, step, mode, last, language, release]);
+  }, [lesson, step, mode, last, language, release, noVoice]);
 
   // Leaving the screen (another screen on top, back) or the app pauses; nothing resumes by itself.
   useFocusEffect(
@@ -143,11 +148,11 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
   const pause = useCallback(() => setMode((m) => (m === 'playing' ? 'paused' : m)), []);
   /** Play from the current step; after the lesson was read to its end, from the first step. */
   const play = useCallback(() => {
-    if (!lesson) return;
+    if (!lesson || noVoice) return;
     if (mode === 'finished') setStep(0);
     setSpeechFailed(false);
     setMode('playing');
-  }, [lesson, mode]);
+  }, [lesson, mode, noVoice]);
 
   /** Saves every stroke of the lesson as an ordinary board; null when nothing was saved. */
   const save = useCallback(
@@ -171,5 +176,7 @@ export function useBoardLesson(context: AIContext | null, language: LanguageCode
 
   const visible = useMemo(() => (lesson ? lesson.strokes.slice(0, step + 1).flat() : []), [lesson, step]);
 
-  return { lesson, step, last, mode, playing: mode === 'playing', speechFailed, saving, visible, action, explain, goTo, pause, play, save };
+  // Without a voice nothing plays, also when the answer about the voices arrives after Play.
+  const shown: PlaybackMode = noVoice && mode === 'playing' ? 'paused' : mode;
+  return { lesson, step, last, mode: shown, playing: shown === 'playing', noVoice, speechFailed, saving, visible, action, explain, goTo, pause, play, save };
 }
