@@ -16,6 +16,7 @@ export type AIErrorCode =
   | 'invalid_output' // the model answered with something unusable
   | 'auth'
   | 'not_found'
+  | 'unsupported' // the server version does not offer this request (an older gateway)
   | 'unknown';
 
 export class AIError extends Error {

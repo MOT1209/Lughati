@@ -503,6 +503,7 @@ export const en: Translation = {
       network: 'Could not connect. Check your internet and try again.',
       invalid: 'Please check your text (it may be empty or too long).',
       invalid_output: 'The helper gave an unusable answer. Please try again.',
+      unsupported: 'This needs a newer version of the server. Please try again later.',
       auth: 'Please sign in again to use the AI helpers.',
       not_found: 'That conversation was not found. Start a new one.',
       unknown: 'Something went wrong. Please try again.',

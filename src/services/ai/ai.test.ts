@@ -7,8 +7,10 @@ import {
   askTutor,
   buildAIContext,
   buildPlannerStats,
+  BOARD_CAPABILITY,
   coachPronunciation,
   correctWriting,
+  explainOnBoard,
   generateExercises,
   getAIGateway,
   localAdvice,
@@ -170,5 +172,101 @@ describe('learning planner data (plain app logic, no model)', () => {
 describe('server and app agree on the text comparison used for pronunciation', () => {
   it('the server comparison treats the cases the app UI describes the same way', () => {
     expect(serverDiff('Ich gehe zur Schule', 'ich gehe Schule').missing).toEqual(['zur']);
+  });
+});
+
+// docs/API_COMPATIBILITY_REPORT.md: a board request reaches only a gateway that says it understands it.
+describe('API version compatibility for board lessons', () => {
+  const BOARD = { title: 'Akkusativ', steps: [{ say: 'هذا هو المفعول به.', items: [{ t: 'text', x: 40, y: 40, text: 'den Hund' }] }] };
+  const withCaps = (caps: readonly string[] | null, data: unknown) => ({ ...gatewayReturning(data), capabilities: jest.fn(async () => caps) });
+  type Invoke = jest.Mock<Promise<unknown>, [string, { body: Record<string, unknown> }]>;
+  const server = (handle: (body: Record<string, unknown>) => unknown) => {
+    const invoke: Invoke = jest.fn(async (_fn, { body }) => ({ data: handle(body), error: null }));
+    return { client: { functions: { invoke } } as unknown as SupabaseClient, invoke };
+  };
+
+  it('new app, new server: the gateway lists the capability and the board is drawn', async () => {
+    const { client, invoke } = server((b) => (b.status === 'features' ? { features: {}, capabilities: [BOARD_CAPABILITY] } : { format: 'board', board: BOARD }));
+    registerAIGateway(new RemoteAIGateway(client));
+    expect((await explainOnBoard(ctx, 'Akkusativ')).title).toBe('Akkusativ');
+    expect(invoke).toHaveBeenLastCalledWith('ai-gateway', { body: { feature: 'tutor', context: ctx, payload: { message: 'Akkusativ', format: 'board' } } });
+  });
+
+  it('new app, old server: no board request is ever sent, so no tutor conversation is stored', async () => {
+    // A gateway from before board lessons: its feature status has no capabilities.
+    const { client, invoke } = server((b) => (b.status === 'features' ? { features: { tutor: true } } : { text: 'prose', conversationId: 'c1' }));
+    registerAIGateway(new RemoteAIGateway(client));
+    await expect(explainOnBoard(ctx, 'Akkusativ')).rejects.toMatchObject({ code: 'unsupported' });
+    expect(invoke.mock.calls.every(([, { body }]) => body.feature === undefined)).toBe(true);
+  });
+
+  it('new app, a server too old to know the status question (HTTP 400): unsupported, nothing is sent', async () => {
+    const invoke: Invoke = jest.fn(async (_fn, { body }) => (body.status === 'features' ? { data: null, error: { name: 'FunctionsHttpError', context: { status: 400 } } } : { data: { text: 'prose' }, error: null }));
+    registerAIGateway(new RemoteAIGateway({ functions: { invoke } } as unknown as SupabaseClient));
+    await expect(explainOnBoard(ctx, 'x')).rejects.toMatchObject({ code: 'unsupported' });
+    expect(invoke.mock.calls.every(([, { body }]) => body.feature === undefined)).toBe(true);
+  });
+
+  it('a server that cannot be reached right now: a connection error, nothing is sent', async () => {
+    const invoke: Invoke = jest.fn(async (_fn: string, _opts: { body: Record<string, unknown> }) => ({ data: null, error: { name: 'FunctionsFetchError' } }));
+    registerAIGateway(new RemoteAIGateway({ functions: { invoke } } as unknown as SupabaseClient));
+    await expect(explainOnBoard(ctx, 'x')).rejects.toMatchObject({ code: 'network' });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('a text reply to a board request is reported as unsupported, never drawn or shown as an answer', async () => {
+    const g = withCaps([BOARD_CAPABILITY], { text: 'prose', conversationId: 'c1' });
+    registerAIGateway(g);
+    await expect(explainOnBoard(ctx, 'x')).rejects.toMatchObject({ code: 'unsupported' });
+  });
+
+  it('old app, new server: plain tutor questions keep working unchanged', async () => {
+    const g = gatewayReturning({ text: 'Antwort', conversationId: 'c1', source: 'ai' });
+    registerAIGateway(g);
+    expect(await askTutor(ctx, 'hi')).toMatchObject({ text: 'Antwort', conversationId: 'c1' });
+    expect(g.call).toHaveBeenCalledWith('tutor', ctx, { message: 'hi' });
+  });
+
+  it('asks the server once per session, and asks again after a failure', async () => {
+    let fail = true;
+    const { client, invoke } = server(() => (fail ? null : { features: {}, capabilities: [BOARD_CAPABILITY, 7] }));
+    const gw = new RemoteAIGateway(client);
+    expect(await gw.capabilities()).toBeNull();
+    fail = false;
+    expect(await gw.capabilities()).toEqual([BOARD_CAPABILITY]);
+    expect(await gw.capabilities()).toEqual([BOARD_CAPABILITY]);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('an older gateway updated during the session is noticed without a restart', async () => {
+    let updated = false;
+    const { client } = server((b) => (b.status === 'features' ? { features: {}, ...(updated ? { capabilities: [BOARD_CAPABILITY] } : {}) } : { format: 'board', board: BOARD }));
+    registerAIGateway(new RemoteAIGateway(client));
+    await expect(explainOnBoard(ctx, 'x')).rejects.toMatchObject({ code: 'unsupported' });
+    updated = true;
+    expect((await explainOnBoard(ctx, 'x')).title).toBe('Akkusativ');
+  });
+
+  it('a status request that hangs ends after the timeout as a connection error, and is asked again', async () => {
+    jest.useFakeTimers();
+    try {
+      const invoke = jest.fn(() => new Promise(() => {}));
+      const gw = new RemoteAIGateway({ functions: { invoke } } as unknown as SupabaseClient);
+      const pending = gw.capabilities();
+      await jest.advanceTimersByTimeAsync(31_000);
+      expect(await pending).toBeNull();
+      void gw.capabilities();
+      expect(invoke).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a gateway without a capability check (tests, no backend) is used as is', async () => {
+    const g = gatewayReturning({ board: BOARD });
+    registerAIGateway(g);
+    expect((await explainOnBoard(ctx, 'x')).steps).toHaveLength(1);
+    registerAIGateway(new UnavailableAIGateway());
+    await expect(explainOnBoard(ctx, 'x')).rejects.toBeInstanceOf(AIError);
   });
 });

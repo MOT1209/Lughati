@@ -71,7 +71,10 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
   // Which assistant features are on, so the app can show "turned off" instead of failing later.
   if (isObj(input.body) && input.body.status === 'features') {
     const settings = await deps.store.listFeatureSettings();
-    return reply(200, { features: Object.fromEntries(FEATURES.map((f) => [f, settings.find((x) => x.feature === f)?.enabled ?? true])) });
+    // `capabilities` tells the app which request formats this version understands: an app sends a
+    // board request only to a gateway that lists 'tutor.board', so an older gateway never receives one
+    // it would silently treat as an ordinary tutor question (docs/API_COMPATIBILITY_REPORT.md).
+    return reply(200, { features: Object.fromEntries(FEATURES.map((f) => [f, settings.find((x) => x.feature === f)?.enabled ?? true])), capabilities: [...CAPABILITIES] });
   }
 
   const parsed = parseEnvelope(input.body);
@@ -186,7 +189,7 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
         const b = await run(boardPrompt(context, payload.message), true, (t) => validateBoard(parseJsonLoose(t)));
         if (!b.ok) return unavailable(b);
         await finish('ok', b.model, b.inputTokens, b.outputTokens);
-        return reply(200, { board: b.value, source: 'ai', model: b.model.id });
+        return reply(200, { format: 'board', board: b.value, source: 'ai', model: b.model.id });
       }
       const g = await run(tutorPrompt(context, payload.message), false, (t) => (t.length > 0 ? t : null));
       if (!g.ok) return unavailable(g);
@@ -251,6 +254,8 @@ export async function handleRequest(input: { body: unknown; caller: Caller | nul
 }
 
 const LIMITATION = 'text_comparison_only';
+/** Request formats this gateway version understands beyond the original contract. */
+export const CAPABILITIES = ['tutor.board'] as const;
 
 /** Admin instructions are appended after the built-in rules, which (with the output format) always win. */
 export function withExtra(system: string, extra: string | null): string {
