@@ -9,6 +9,12 @@ const voices = Speech.getAvailableVoicesAsync as jest.Mock;
 beforeEach(() => {
   speak.mockClear();
   (Speech.stop as jest.Mock).mockClear();
+  // Every utterance arms a deadline: fake timers keep one a test never ends from outliving it.
+  jest.useFakeTimers();
+});
+afterEach(() => {
+  jest.clearAllTimers();
+  jest.useRealTimers();
 });
 
 /** Options of the n-th Speech.speak call. */
@@ -211,11 +217,13 @@ describe('long text and engines that never report the end', () => {
     try {
       const onEnd = jest.fn();
       new DeviceSpeechService(false).speak('Hallo', 'de', { onEnd });
+      const stopsBefore = (Speech.stop as jest.Mock).mock.calls.length;
       jest.advanceTimersByTime(speechDeadlineMs('Hallo') - 1);
       expect(onEnd).not.toHaveBeenCalled();
       jest.advanceTimersByTime(1);
       expect(onEnd).toHaveBeenCalledWith('error');
-      expect(Speech.stop).toHaveBeenCalled();
+      // The deadline itself stops the stuck engine (one more stop than speak() made).
+      expect((Speech.stop as jest.Mock).mock.calls.length).toBe(stopsBefore + 1);
       optionsOf().onDone?.(); // a late end changes nothing
       expect(onEnd).toHaveBeenCalledTimes(1);
     } finally {
