@@ -238,6 +238,30 @@ describe('API version compatibility for board lessons', () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
+  it('an older gateway updated during the session is noticed without a restart', async () => {
+    let updated = false;
+    const { client } = server((b) => (b.status === 'features' ? { features: {}, ...(updated ? { capabilities: [BOARD_CAPABILITY] } : {}) } : { format: 'board', board: BOARD }));
+    registerAIGateway(new RemoteAIGateway(client));
+    await expect(explainOnBoard(ctx, 'x')).rejects.toMatchObject({ code: 'unsupported' });
+    updated = true;
+    expect((await explainOnBoard(ctx, 'x')).title).toBe('Akkusativ');
+  });
+
+  it('a status request that hangs ends after the timeout as a connection error, and is asked again', async () => {
+    jest.useFakeTimers();
+    try {
+      const invoke = jest.fn(() => new Promise(() => {}));
+      const gw = new RemoteAIGateway({ functions: { invoke } } as unknown as SupabaseClient);
+      const pending = gw.capabilities();
+      await jest.advanceTimersByTimeAsync(31_000);
+      expect(await pending).toBeNull();
+      void gw.capabilities();
+      expect(invoke).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('a gateway without a capability check (tests, no backend) is used as is', async () => {
     const g = gatewayReturning({ board: BOARD });
     registerAIGateway(g);

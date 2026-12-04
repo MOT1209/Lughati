@@ -38,7 +38,10 @@ export class RemoteAIGateway implements AIGateway {
     }
   }
 
-  /** Asked once per app session; a failed answer is not kept, so the next call asks again. */
+  /**
+   * Kept for the session only when the server listed something: a failed answer or an empty list (an
+   * older gateway that may be updated meanwhile) is asked again next time, so no restart is needed.
+   */
   private caps: Promise<readonly string[] | null> | null = null;
 
   capabilities(): Promise<readonly string[] | null> {
@@ -48,19 +51,26 @@ export class RemoteAIGateway implements AIGateway {
       return Array.isArray(list) ? list.filter((c): c is string => typeof c === 'string') : [];
     }));
     return pending.then((caps) => {
-      if (caps === null && this.caps === pending) this.caps = null;
+      if ((caps === null || caps.length === 0) && this.caps === pending) this.caps = null;
       return caps;
     });
   }
 
   private async statusBody(): Promise<object | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Bounded like call(): a stalled status request must not hold a board explanation forever.
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new AIError('timeout')), TIMEOUT_MS);
+    });
     try {
-      const { data, error } = await this.client.functions.invoke('ai-gateway', { body: { status: 'features' } });
+      const { data, error } = await Promise.race([this.client.functions.invoke('ai-gateway', { body: { status: 'features' } }), timeout]);
       // A gateway older than the status question rejects it as a bad request: it answered, it just offers nothing.
       if (error) return (error as { context?: { status?: number } }).context?.status === 400 ? {} : null;
       return !data || typeof data !== 'object' ? null : data;
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
