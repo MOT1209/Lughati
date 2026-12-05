@@ -9,6 +9,7 @@ AIGateway (src/services/ai/gateway.ts) ── supabase.functions.invoke('ai-gate
 Edge Function ai-gateway (supabase/functions/ai-gateway/)
    handler.ts: مصادقة → تحقق من الطلب → كاش/إعادة استخدام → حدود ذرّية → توجيه → مزوّد → تحقق من المخرجات → حفظ + تسجيل
    │
+   ├─ admin.ts      أفعال لوحة الإدارة (للمشرف فقط)؛ health.ts فحص توفّر النماذج (الزر والفحص الساعي)؛ http.ts شكل الرد
    ├─ registry.ts   من يُسمح باستدعاؤه (verified + free + مفعّل + صحي)
    ├─ provider.ts   استدعاء متوافق مع OpenAI chat/completions (المفتاح من أسرار الخادم فقط)
    ├─ prompts/*     برومبتات الميزات الست (نسخة موحّدة PROMPT_VERSION)
