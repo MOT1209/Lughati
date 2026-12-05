@@ -8,6 +8,8 @@ export type ExerciseType = (typeof EXERCISE_TYPES)[number];
 export const SPEAKING_MODES = ['beginner', 'normal', 'guided'] as const;
 export type SpeakingMode = (typeof SPEAKING_MODES)[number];
 
+/** Temperature of a feature that has no row in ai_feature_settings. */
+export const DEFAULT_TEMPERATURE = 0.3;
 export const LIMITS = { message: 800, text: 1200, topic: 80, scenario: 120, transcript: 300, history: 6, historyItem: 500, body: 24_000 } as const;
 
 /** Only what the task needs; no name, e-mail or user id ever goes to the model. */

@@ -26,6 +26,10 @@ describe('Vercel configuration (one project serves the marketing site at / and t
     for (const rule of site.headers) for (const h of rule.headers) if (h.key === 'Content-Security-Policy') expect(h.value).not.toMatch(/script-src[^;]*(https?:|\*)/);
   });
 
+  it('no page may run inline script (the marketing pages carry only a JSON-LD data block, which CSP does not execute)', () => {
+    for (const rule of site.headers) for (const h of rule.headers) if (h.key === 'Content-Security-Policy') expect(h.value).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+  });
+
   it('the build writes the app where the rewrite expects it', () => {
     expect(site.rewrites).toEqual([{ source: '/app/:path*', destination: '/app/index.html' }]);
     expect(root.outputDirectory).toBe('site');
