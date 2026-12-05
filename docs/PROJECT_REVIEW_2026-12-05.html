@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لغتي · مراجعة شاملة للمشروع · 2026-12-05</title>
+<style>
+  :root {
+    --hero1: #0E6A62; --hero2: #0A4E49; --hero3: #04201E; --gold: #D4A017;
+    --bg: #F6F8F7; --card: #FFFFFF; --text: #14211F; --muted: #51625F; --line: #DCE5E3;
+    --ok: #1B7F4B; --ok-bg: #E5F4EC; --warn: #8A5A00; --warn-bg: #FDF1D6; --bad: #A32020; --bad-bg: #FBE6E6; --info: #1F5A8C; --info-bg: #E5EEF7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0C1413; --card: #142120; --text: #E6EFED; --muted: #A3B6B2; --line: #26403C;
+      --ok: #6FD39C; --ok-bg: #12301F; --warn: #F2C35B; --warn-bg: #352A0E; --bad: #F08A8A; --bad-bg: #3A1616; --info: #8CC0EE; --info-bg: #13283B; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Cairo", "Segoe UI", Tahoma, system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.75; }
+  header { background: linear-gradient(135deg, var(--hero1), var(--hero2) 55%, var(--hero3)); color: #fff; padding: 48px 24px 64px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  header h1 { margin: 0 0 4px; font-size: 2.1rem; }
+  header .sub { opacity: .9; margin: 0; }
+  header .meta { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: .85rem; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); }
+  .chip.gold { background: var(--gold); color: #1d1600; border-color: var(--gold); font-weight: 700; }
+  main { margin-top: -40px; padding-bottom: 60px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px 26px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  h2 { margin: 0 0 14px; font-size: 1.35rem; display: flex; align-items: center; gap: 10px; }
+  h2 .n { background: var(--hero2); color: #fff; border-radius: 8px; padding: 0 10px; font-size: .95rem; }
+  h3 { margin: 20px 0 8px; font-size: 1.05rem; }
+  p { margin: 6px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .v { font-size: 1.7rem; font-weight: 800; color: var(--hero1); line-height: 1.2; }
+  @media (prefers-color-scheme: dark) { .kpi .v { color: #5FC9BB; } }
+  .kpi .l { color: var(--muted); font-size: .88rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+  th, td { text-align: start; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 700; font-size: .85rem; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: .86em; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; direction: ltr; unicode-bidi: isolate; }
+  .tag { display: inline-block; border-radius: 6px; padding: 0 8px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
+  .ok { background: var(--ok-bg); color: var(--ok); }
+  .warn { background: var(--warn-bg); color: var(--warn); }
+  .bad { background: var(--bad-bg); color: var(--bad); }
+  .info { background: var(--info-bg); color: var(--info); }
+  .verdict { display: grid; grid-template-columns: 120px 1fr; gap: 16px; align-items: center; }
+  .score { width: 120px; height: 120px; border-radius: 50%; display: grid; place-items: center; text-align: center;
+    background: conic-gradient(var(--gold) 0 82%, var(--line) 82% 100%); }
+  .score div { width: 92px; height: 92px; border-radius: 50%; background: var(--card); display: grid; place-items: center; font-weight: 800; font-size: 1.5rem; }
+  .score small { display: block; font-size: .7rem; color: var(--muted); font-weight: 600; }
+  .bar { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; }
+  .bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--hero1), var(--gold)); }
+  ul.clean { margin: 6px 0; padding-inline-start: 20px; }
+  .callout { border-inline-start: 4px solid var(--gold); background: var(--warn-bg); padding: 12px 16px; border-radius: 8px; margin: 12px 0; }
+  .callout.red { border-color: var(--bad); background: var(--bad-bg); }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 10px 0 30px; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 8px; }
+  nav.toc a { text-decoration: none; color: var(--hero1); border: 1px solid var(--line); border-radius: 999px; padding: 2px 12px; font-size: .88rem; }
+  @media (prefers-color-scheme: dark) { nav.toc a { color: #5FC9BB; } }
+  @media (max-width: 640px) { .verdict { grid-template-columns: 1fr; justify-items: center; } th:nth-child(4), td:nth-child(4) { display: none; } }
+  @media print { header { -webkit-print-color-adjust: exact; print-color-adjust: exact; } section { break-inside: avoid; box-shadow: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>لغتي · Lughati: مراجعة شاملة للمشروع</h1>
+    <p class="sub">الحالة الفنية والأمنية والتشغيلية، وما يلزم قبل الإصدار الأول</p>
+    <div class="meta">
+      <span class="chip gold">2026-12-05</span>
+      <span class="chip">main @ <bdi>ccfa627</bdi></span>
+      <span class="chip">Expo SDK 58 · RN 0.88 · TypeScript strict</span>
+      <span class="chip">Supabase · Vercel</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section>
+  <nav class="toc" aria-label="المحتويات">
+    <a href="#verdict">الخلاصة</a><a href="#numbers">بالأرقام</a><a href="#checks">الفحوص</a><a href="#arch">المعمارية</a>
+    <a href="#security">الأمان</a><a href="#quality">جودة الكود</a><a href="#ux">التجربة</a><a href="#ops">التشغيل</a>
+    <a href="#findings">الملاحظات</a><a href="#release">جاهزية الإصدار</a><a href="#plan">الخطة</a><a href="#method">المنهج</a>
+  </nav>
+</section>
+
+<section id="verdict">
+  <h2><span class="n">1</span> الخلاصة</h2>
+  <div class="verdict">
+    <div class="score" role="img" aria-label="التقييم العام 8.2 من 10"><div>8.2<small>من 10</small></div></div>
+    <div>
+      <p><strong>الكود في حالة ممتازة. التشغيل الحي لم يكتمل بعد.</strong></p>
+      <ul class="clean">
+        <li><strong>الهندسة منضبطة:</strong> أنواع صارمة، واجهات قابلة للاستبدال، و1042 اختباراً ناجحاً في CI.</li>
+        <li><strong>الأمان مدروس:</strong> RLS على كل الجداول، ومفاتيح المزوّدين في Vault، وترويسات أمان قوية على كل المسارات.</li>
+        <li><strong>التوثيق صادق:</strong> يفرّق بين ما اختُبر وما لم يُجرَّب.</li>
+      </ul>
+      <p><strong>الفجوة الأساسية ليست في الكود، بل في التحقق العملي والإعداد الحي:</strong></p>
+      <ul class="clean">
+        <li>الذكاء الاصطناعي غير مفعّل بمزوّد ونموذج على الخادم الحي.</li>
+        <li>مفتاح مزوّد سابق انكشف ويجب إلغاؤه.</li>
+        <li>لا تجربة على جهاز Android حقيقي.</li>
+        <li>المحتوى لم يراجعه متحدّثون أصليون.</li>
+        <li>حسابات EAS وGoogle Play غير مُعدّة.</li>
+      </ul>
+    </div>
+  </div>
+  <h3>التقييم حسب المجال</h3>
+  <table>
+    <thead><tr><th>المجال</th><th style="width:40%">المستوى</th><th>التقييم</th><th>السبب</th></tr></thead>
+    <tbody>
+      <tr><td>المعمارية</td><td><div class="bar"><span style="width:92%"></span></div></td><td>9.2</td><td>واجهات خدمات بنقطة تسجيل واحدة، ومنطق نقي مُختبَر، وشاشات رفيعة</td></tr>
+      <tr><td>الاختبارات</td><td><div class="bar"><span style="width:90%"></span></div></td><td>9.0</td><td>1042 اختباراً في 62 ملفاً، واختبارات RLS في CI. لا تغطية آلية لـ <code>scripts/</code> ولوحة الإدارة</td></tr>
+      <tr><td>الأمان</td><td><div class="bar"><span style="width:85%"></span></div></td><td>8.5</td><td>قوي في التصميم. يخصمه المفتاح المكشوف غير الملغى، و<code>unsafe-inline</code> في الموقع</td></tr>
+      <tr><td>جودة الكود</td><td><div class="bar"><span style="width:88%"></span></div></td><td>8.8</td><td>0 أخطاء lint و0 <code>console</code> و0 <code>as any</code>. أكبر ملف <code>handler.ts</code> (790 سطراً)</td></tr>
+      <tr><td>التوثيق</td><td><div class="bar"><span style="width:90%"></span></div></td><td>9.0</td><td>46 وثيقة وتقارير مراحل. بعض بنود KNOWN_ISSUES متأخرة عن الواقع</td></tr>
+      <tr><td>الجاهزية التشغيلية</td><td><div class="bar"><span style="width:60%"></span></div></td><td>6.0</td><td>الويب منشور. الذكاء الاصطناعي وAndroid والمتجر لم تُفعَّل ولم تُجرَّب حياً</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="numbers">
+  <h2><span class="n">2</span> المشروع بالأرقام</h2>
+  <div class="grid">
+    <div class="kpi"><div class="v">1042</div><div class="l">اختبار ناجح (CI على <bdi>ccfa627</bdi>)</div></div>
+    <div class="kpi"><div class="v">62</div><div class="l">ملف اختبار · 8,918 سطراً</div></div>
+    <div class="kpi"><div class="v">15.8k</div><div class="l">سطر كود في <code>src</code> (دون الاختبارات)</div></div>
+    <div class="kpi"><div class="v">2.5k</div><div class="l">سطر في دالة <code>ai-gateway</code></div></div>
+    <div class="kpi"><div class="v">32</div><div class="l">جدول في Postgres، كلها مع RLS</div></div>
+    <div class="kpi"><div class="v">9</div><div class="l">هجرات، مطبّقة كلها حياً</div></div>
+    <div class="kpi"><div class="v">238</div><div class="l">commit منذ 2026-10-12</div></div>
+    <div class="kpi"><div class="v">53</div><div class="l">PR مدموج · 0 مفتوح</div></div>
+    <div class="kpi"><div class="v">6</div><div class="l">لغات · 20 درساً لكل لغة (A1 وA2)</div></div>
+    <div class="kpi"><div class="v">46</div><div class="l">وثيقة في <code>docs/</code></div></div>
+  </div>
+</section>
+
+<section id="checks">
+  <h2><span class="n">3</span> نتائج الفحوص</h2>
+  <table>
+    <thead><tr><th>الفحص</th><th>النتيجة</th><th>المصدر</th></tr></thead>
+    <tbody>
+      <tr><td>TypeScript (<code>tsc --noEmit</code>، التطبيق والدالة)</td><td><span class="tag ok">نظيف</span></td><td>محلياً، 2026-12-05</td></tr>
+      <tr><td>ESLint 9</td><td><span class="tag ok">0 أخطاء · 0 تحذيرات</span></td><td>محلياً</td></tr>
+      <tr><td>Jest (62 ملفاً)</td><td><span class="tag ok">1042 / 1042</span></td><td>CI <code>verify</code> على <bdi>ccfa627</bdi></td></tr>
+      <tr><td>اختبارات RLS والصلاحيات</td><td><span class="tag ok">RLS TESTS PASSED</span></td><td>CI <code>database</code></td></tr>
+      <tr><td><code>expo-doctor</code></td><td><span class="tag ok">20 / 20</span></td><td>CI</td></tr>
+      <tr><td>بناء Android (<code>expo export</code>)</td><td><span class="tag ok">نجح</span></td><td>CI</td></tr>
+      <tr><td>بناء الويب + فحص <code>smoke:web</code> مع CSP الإنتاج</td><td><span class="tag ok">نجح</span></td><td>CI · Vercel منشور</td></tr>
+      <tr><td><code>npm audit</code> (كل الحزم)</td><td><span class="tag warn">27 متوسطة · 0 عالية</span></td><td>محلياً. كلها عبر <code>glob</code> و<code>minimatch</code> في أدوات البناء والاختبار</td></tr>
+      <tr><td>فحص الأسرار في المستودع</td><td><span class="tag ok">لا أسرار</span></td><td><code>git grep</code> لأنماط المفاتيح. الملف المتتبَّع الوحيد هو <code>.env.example</code>. المفتاح في <code>web-public-config.json</code> قابل للنشر (publishable) عمداً</td></tr>
+      <tr><td>مستشار الأمان في Supabase</td><td><span class="tag info">لم يُشغَّل</span></td><td>اتصال MCP بلا صلاحية على المشروع (منظمة تكامل Vercel)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="arch">
+  <h2><span class="n">4</span> المعمارية</h2>
+  <p><strong>نقاط القوة:</strong></p>
+  <ul class="clean">
+    <li><strong>واجهات قابلة للاستبدال:</strong> كل خدمة (<code>auth</code>، <code>repositories</code>، <code>ai</code>، <code>sync</code>، <code>speech</code>، <code>reminders</code>) لها واجهة ونقطة تسجيل واحدة، فالشاشات لا تعرف التنفيذ. هذا ما جعل الاختبار سهلاً، وأتاح الانتقال من الوهمي إلى Supabase دون لمس الشاشات.</li>
+    <li><strong>لا تزييف في الإنتاج:</strong> بناء بلا إعداد يرفض الدخول (<code>UnconfiguredAuthService</code>)، والذكاء الاصطناعي بلا خادم يقول «غير متاح» (<code>UnavailableAIGateway</code>).</li>
+    <li><strong>الجهاز أولاً مع مزامنة آمنة:</strong> قواعد دمج من حالة إلى حالة دون تكرار، ولا تُحذف بيانات محلية أبداً. الإنجازات مشتقة، فلا جدول لها.</li>
+    <li><strong>دالة <code>ai-gateway</code>:</strong> وحدات نقية مُختبَرة في Jest، وغلاف Deno رفيع. التوجيه والنماذج في قاعدة البيانات، والحصة ذرّية في SQL (<code>ai_reserve</code>).</li>
+    <li><strong>توافق الإصدارات:</strong> الخادم يعلن قدراته، فلا يرسل التطبيق طلباً لخادم لا يفهمه.</li>
+  </ul>
+  <p><strong>ما يستحق الانتباه:</strong></p>
+  <ul class="clean">
+    <li><strong><code>handler.ts</code> بـ 790 سطراً:</strong> يجمع الطلب والحصة والتوليد والإدارة والفحص الصحي. فصل أفعال الإدارة (<code>admin</code>) في وحدة مستقلة يسهّل المراجعة.</li>
+    <li><strong>نسختان من قواعد نص السبورة:</strong> <code>boardText.ts</code> في التطبيق وفي الدالة، ويحرسهما اختبار تطابق. هذا مقبول لأن Deno لا يستورد من <code>src/</code>، لكنه يحتاج انضباطاً عند التعديل.</li>
+    <li><strong>مستودع واحد للبيانات:</strong> <code>services/repositories/mock.ts</code> (475 سطراً) يحمل البيانات المحلية الحقيقية رغم اسمه «mock». إعادة التسمية تقلّل الالتباس.</li>
+  </ul>
+</section>
+
+<section id="security">
+  <h2><span class="n">5</span> الأمان والخصوصية</h2>
+  <table>
+    <thead><tr><th>البند</th><th>الحالة</th><th>التفاصيل</th></tr></thead>
+    <tbody>
+      <tr><td>RLS</td><td><span class="tag ok">قوي</span></td><td>مفعّل على الجداول الـ 32، وبعضها عبر حلقة في الهجرة. سياسات «المالك فقط» لبيانات المستخدم، وسحب صلاحيات <code>anon</code>. مُختبر في CI.</td></tr>
+      <tr><td>دوال <code>security definer</code></td><td><span class="tag ok">سليم</span></td><td>9 دوال، كلها بـ <code>set search_path</code>. <code>ai_reserve</code> لـ <code>service_role</code> فقط.</td></tr>
+      <tr><td>مفاتيح المزوّدين</td><td><span class="tag ok">سليم</span></td><td>في Supabase Vault، تُكتب وتُقرأ بدوال <code>service_role</code> فقط، ولا تُعاد في أي رد إداري ولا تُسجَّل.</td></tr>
+      <tr><td>مفتاح مزوّد سابق</td><td><span class="tag bad">مفتوح</span></td><td>KNOWN_ISSUES K3: المفتاح السابق انكشف و<strong>يجب إلغاؤه عند المزوّد</strong> وإصدار مفتاح جديد.</td></tr>
+      <tr><td>ترويسات الموقع الحي</td><td><span class="tag ok">قوية</span></td><td>المسارات <code>/</code> و<code>/app</code> و<code>/admin</code> و<code>/privacy</code> كلها: HSTS مع preload، و<code>X-Frame-Options: DENY</code>، و<code>nosniff</code>، و<code>Permissions-Policy</code>. لـ <code>/admin</code> أيضاً <code>no-referrer</code>.</td></tr>
+      <tr><td>CSP صفحات الموقع</td><td><span class="tag warn">تحسين</span></td><td><code>script-src 'unsafe-inline'</code> على <code>/</code> و<code>/privacy</code>، والسكربت المضمّن الوحيد هو <code>application/ld+json</code> (بيانات لا تُنفَّذ). يمكن حذف <code>'unsafe-inline'</code> من <code>script-src</code> دون أثر.</td></tr>
+      <tr><td>بناء الويب</td><td><span class="tag ok">سليم</span></td><td><code>check-web-env.js</code> يرفض مفتاح <code>service_role</code> أو <code>secret</code>. CI فيه خطوة «Guard against shipped secrets».</td></tr>
+      <tr><td>الخصوصية</td><td><span class="tag ok">سليم</span></td><td>لا تحليلات ولا طرف ثالث في الموقع، وخط Cairo مستضاف ذاتياً. سياسة الخصوصية وData Safety تصفان التدفقات الحالية. السياق المرسل للذكاء الاصطناعي بلا هوية.</td></tr>
+      <tr><td>اعتماديات</td><td><span class="tag warn">متابعة</span></td><td>27 ثغرة متوسطة في <code>glob</code> و<code>minimatch</code>، عبر أدوات Expo وJest. لا ثغرة عالية. تُحل بتحديثات Expo القادمة، ولا يُنصح بـ <code>npm audit fix --force</code>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="quality">
+  <h2><span class="n">6</span> جودة الكود والاختبارات</h2>
+  <ul class="clean">
+    <li><strong>انضباط عالٍ:</strong> 0 <code>console.*</code> في <code>src</code>، و0 <code>as any</code> أو <code>@ts-ignore</code>، و4 استثناءات ESLint فقط وكلها موثقة السبب.</li>
+    <li><strong>تمارين حتمية:</strong> مولّد ببذرة من معرّف التمرين، لا <code>Math.random</code>، فالاختبارات مستقرة.</li>
+    <li><strong>اختبارات سلوكية:</strong> اختبارات الشاشات عبر <code>renderRouter</code> تغطي التنقّل والحراسة، ودورة حياة الصوت والسبورة، والحصة، وتوافق التطبيق القديم والجديد مع الخادم القديم والجديد.</li>
+    <li><strong>فجوات:</strong>
+      <ul class="clean">
+        <li><code>scripts/</code> (480 سطراً) ولوحة الإدارة <code>site/admin</code> (1,120 سطراً) بلا اختبارات وحدة. للوحة فحص دخان بخادم وهمي (<code>admin-smoke.js</code>).</li>
+        <li>اختبار Toolbar يتجاوز المهلة أحياناً تحت الحمل على الجهاز المحلي البطيء.</li>
+      </ul>
+    </li>
+    <li><strong>تحديثات رئيسية متاحة:</strong> TypeScript 7، وi18next 27 مع react-i18next 18، وAsyncStorage 3، وESLint 10، و<code>intl-pluralrules</code> 7. لا داعي للاستعجال: انتظر توافقها مع Expo SDK.</li>
+  </ul>
+</section>
+
+<section id="ux">
+  <h2><span class="n">7</span> التجربة وإمكانية الوصول</h2>
+  <ul class="clean">
+    <li><strong>العربية:</strong> RTL أصيل، وجمع عربي بصيغه الست، وعزل النص مختلط الاتجاه (<code>bidi.ts</code>)، وخط Cairo بأوزان منفصلة.</li>
+    <li><strong>إمكانية الوصول:</strong> تباين الألوان مُختبَر آلياً (≥ 4.5:1 للنص و≥ 3:1 للحدود) في الوضعين الفاتح والداكن. تسميات لقارئ الشاشة، و<code>accessibilityLiveRegion</code> لرسائل الذكاء الاصطناعي والسبورة.</li>
+    <li><strong>الصوت:</strong>
+      <ul class="clean">
+        <li>زر النطق يختفي حين لا صوت للغة.</li>
+        <li>السبورة لا تقرأ بلا صوت (W2، أُصلح).</li>
+        <li>النص الطويل على الويب يُقرأ قطعة قطعة مع مهلة أمان (W1، أُصلح).</li>
+      </ul>
+    </li>
+    <li><strong>غير مُتحقَّق:</strong>
+      <ul class="clean">
+        <li>تبديل لغة الواجهة يدوياً على جهاز (Expo Go يعيد ضبط RTL؛ K13).</li>
+        <li>لوحة المفاتيح وشريط الحالة وانقطاع الشبكة على Android (K4).</li>
+      </ul>
+    </li>
+  </ul>
+</section>
+
+<section id="ops">
+  <h2><span class="n">8</span> التشغيل الحي</h2>
+  <table>
+    <thead><tr><th>المكوّن</th><th>الحالة</th><th>ملاحظة</th></tr></thead>
+    <tbody>
+      <tr><td>الموقع (ar/en) و<code>/privacy</code></td><td><span class="tag ok">منشور</span></td><td>Vercel، ونشر تلقائي من <code>main</code>.</td></tr>
+      <tr><td>تطبيق الويب <code>/app</code></td><td><span class="tag ok">منشور</span></td><td>إنشاء حساب على الويب الحي نجح سابقاً (K1).</td></tr>
+      <tr><td>قاعدة البيانات</td><td><span class="tag ok">محدّثة</span></td><td><code>db push --dry-run</code>: «Remote database is up to date».</td></tr>
+      <tr><td><code>ai-gateway</code></td><td><span class="tag warn">منشورة، غير مفعّلة</span></td><td>لا مزوّد بمفتاح صالح ولا نموذج مفعّل (K3). <strong>النسخة الحية هي الإصدار 12 (2026-12-03 19:05 UTC)، أي قبل دمج PR #50 (2026-12-04 10:44 UTC):</strong> لا تعلن <code>tutor.board</code>، فتطبيق الويب الحي يعرض «يحتاج إصداراً أحدث من الخادم» للشرح على السبورة.</td></tr>
+      <tr><td>الفحص الساعي للنماذج</td><td><span class="tag warn">خامل</span></td><td>ينتظر <code>HEALTH_CHECK_TOKEN</code> وأسرار Vault (K17).</td></tr>
+      <tr><td>لوحة الإدارة <code>/admin</code></td><td><span class="tag info">منشورة، لم تُجرَّب حياً</span></td><td>K18. أما K19 فمتأخر عن الواقع: هجرة المزوّدين مطبّقة حياً الآن.</td></tr>
+      <tr><td>Android</td><td><span class="tag bad">لم يُجرَّب</span></td><td>لا بناء EAS، ولا توقيع Play، ولا تجربة على جهاز في المرحلة الحالية.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="findings">
+  <h2><span class="n">9</span> الملاحظات مرتّبة حسب الأولوية</h2>
+  <div class="callout red"><strong>عاجل:</strong> ألغِ مفتاح المزوّد المكشوف عند المزوّد نفسه، ثم أضف مفتاحاً جديداً من لوحة الإدارة. إلغاء المفتاح لا يتم من المستودع.</div>
+  <table>
+    <thead><tr><th>#</th><th>الأولوية</th><th>الملاحظة</th><th>الإجراء المقترح</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><span class="tag bad">عالية</span></td><td>مفتاح مزوّد سابق مكشوف غير ملغى (K3)</td><td>إلغاؤه عند المزوّد، وإصدار مفتاح جديد يُحفظ عبر <code>/admin</code> في Vault</td></tr>
+      <tr><td>2</td><td><span class="tag bad">عالية</span></td><td><code>ai-gateway</code> الحية أقدم من PR #50، فالسبورة على <code>/app</code> تقول «يحتاج إصداراً أحدث»</td><td><code>npx supabase functions deploy ai-gateway</code> (بموافقة المالك)</td></tr>
+      <tr><td>2ب</td><td><span class="tag bad">عالية</span></td><td>الذكاء الاصطناعي غير مفعّل حياً، ولم يُجرَّب من الطرف إلى الطرف</td><td>اختيار مزوّد ونموذج مجاني، ثم تفعيله والتحقق منه في اللوحة، وتجربة المعلّم والسبورة من <code>/app</code></td></tr>
+      <tr><td>3</td><td><span class="tag bad">عالية</span></td><td>لا تجربة على Android حقيقي (K4، K13)</td><td>بناء <code>preview</code> عبر EAS، وتنفيذ قائمة <code>TESTING.md</code> و<code>PLATFORM_VALIDATION_REPORT.md</code></td></tr>
+      <tr><td>4</td><td><span class="tag warn">متوسطة</span></td><td>المحتوى بلا مراجعة متحدّثين أصليين (K5)</td><td>مراجعة A1 ثم A2، والجمل خاصة، لكل لغة</td></tr>
+      <tr><td>5</td><td><span class="tag warn">متوسطة</span></td><td>لوحة الإدارة لم تُجرَّب على الخادم الحي (K18)</td><td>جولة يدوية: حفظ تعليمة ثم ظهورها في سجل التدقيق، وطلب من <code>/app</code> ثم ظهوره في سجل الاستخدام</td></tr>
+      <tr><td>6</td><td><span class="tag warn">متوسطة</span></td><td>KNOWN_ISSUES متأخر عن الواقع (K19 مطبّق الآن، والجداول تتحدث عن 806 اختبارات)</td><td>تحديث البنود والأرقام</td></tr>
+      <tr><td>7</td><td><span class="tag warn">متوسطة</span></td><td>الفحص الساعي للنماذج خامل (K17)</td><td>إعداد <code>HEALTH_CHECK_TOKEN</code> وأسرار Vault حسب <code>ADMIN_PANEL.md</code></td></tr>
+      <tr><td>8</td><td><span class="tag info">منخفضة</span></td><td><code>script-src 'unsafe-inline'</code> في صفحات الموقع</td><td>حذفه من <code>site/vercel.json</code> و<code>vercel.json</code> الجذر، فسكربت JSON-LD لا يحتاجه</td></tr>
+      <tr><td>9</td><td><span class="tag info">منخفضة</span></td><td><code>handler.ts</code> بـ 790 سطراً</td><td>فصل أفعال <code>admin</code> و<code>health</code> في وحدات مستقلة دون تغيير السلوك</td></tr>
+      <tr><td>10</td><td><span class="tag info">منخفضة</span></td><td>ثغرات متوسطة في <code>glob</code> و<code>minimatch</code> (أدوات)</td><td>متابعة مع تحديثات Expo، دون <code>--force</code></td></tr>
+      <tr><td>11</td><td><span class="tag info">منخفضة</span></td><td>نسب توكنات الذكاء الاصطناعي لكل محاولة غير منفصلة لكل نموذج</td><td>قرار مؤجَّل للمالك (حالة سجل جديدة)، موثّق في <code>AI_QUOTA_SECURITY_REPORT.md</code></td></tr>
+      <tr><td>12</td><td><span class="tag info">منخفضة</span></td><td>جهازان دون اتصال في اليوم نفسه يأخذان الأكبر لا المجموع (K8)</td><td>مقبول حالياً، وموثّق في <code>SYNC.md</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="release">
+  <h2><span class="n">10</span> جاهزية الإصدار الأول على Google Play</h2>
+  <table>
+    <thead><tr><th>المتطلب</th><th>الحالة</th></tr></thead>
+    <tbody>
+      <tr><td><code>eas.json</code> (APK للمعاينة وAAB للإنتاج)، والحزمة <code>com.lughati.app</code></td><td><span class="tag ok">جاهز</span></td></tr>
+      <tr><td>نص المتجر، وصورة الميزة، والأيقونة التكيّفية</td><td><span class="tag ok">جاهز</span></td></tr>
+      <tr><td>سياسة الخصوصية العامة وData Safety مطابقتان للواقع</td><td><span class="tag ok">جاهز</span></td></tr>
+      <tr><td>متغيرا <code>EXPO_PUBLIC_SUPABASE_*</code> في بيئة EAS</td><td><span class="tag warn">يحتاج المالك</span></td></tr>
+      <tr><td>حساب EAS وPlay Console، والتوقيع</td><td><span class="tag warn">يحتاج المالك (K12)</span></td></tr>
+      <tr><td>تجربة <code>preview</code> على جهاز حقيقي</td><td><span class="tag bad">لم تتم</span></td></tr>
+      <tr><td>الذكاء الاصطناعي مفعّل، أو إخفاؤه حتى يُفعَّل</td><td><span class="tag bad">قرار مطلوب</span></td></tr>
+    </tbody>
+  </table>
+  <p>الحزمة <code>com.lughati.app</code> <strong>دائمة بعد أول رفع</strong>، فتأكد منها قبله.</p>
+</section>
+
+<section id="plan">
+  <h2><span class="n">11</span> الخطة المقترحة</h2>
+  <table>
+    <thead><tr><th>المرحلة</th><th>العمل</th><th>من</th></tr></thead>
+    <tbody>
+      <tr><td><strong>هذا الأسبوع</strong></td><td>إلغاء المفتاح المكشوف · <code>functions deploy ai-gateway</code> · مزوّد ونموذج مجاني مفعّل · نشر <code>ai-gateway</code> الحالي · تجربة المعلّم والسبورة من <code>/app</code></td><td>المالك، بمساعدتي في الخطوات</td></tr>
+      <tr><td><strong>بعده</strong></td><td>بناء <code>preview</code> عبر EAS · جولة TESTING.md على OPPO A52 · تحديث KNOWN_ISSUES · حذف <code>'unsafe-inline'</code></td><td>أنا للكود والتوثيق، والمالك للحسابات والجهاز</td></tr>
+      <tr><td><strong>قبل الإطلاق</strong></td><td>مراجعة لغوية · لقطات متجر حقيقية · إصدار مغلق على Play · مراقبة سجل الاستخدام والحصص</td><td>المالك ومراجعون</td></tr>
+      <tr><td><strong>لاحقاً</strong></td><td>B1 · دروس قواعد وقراءة · تقسيم <code>handler.ts</code> · تحديثات الاعتماديات الرئيسية مع SDK القادم</td><td>أنا</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="method">
+  <h2><span class="n">12</span> المنهج وحدود المراجعة</h2>
+  <ul class="clean">
+    <li><strong>ما شُغّل فعلاً في 2026-12-05:</strong>
+      <ul class="clean">
+        <li>محلياً: <code>typecheck</code>، و<code>lint</code>، و<code>npm audit</code>، و<code>npm outdated</code>، وفحص الأسرار، وحصر RLS والسياسات والدوال من الهجرات، وإحصاءات الكود.</li>
+        <li>على الموقع الحي: قراءة الترويسات عبر <code>curl</code>.</li>
+        <li>على Supabase: <code>db push --dry-run</code> و<code>functions list</code>، للقراءة فقط.</li>
+        <li>من سجل CI لـ <bdi>ccfa627</bdi>: نتائج Jest وRLS و<code>expo-doctor</code> والبناء.</li>
+      </ul>
+    </li>
+    <li><strong>لم تُشغَّل الحزمة الكاملة محلياً</strong>: الجهاز بطيء وأوقفها نقص الذاكرة سابقاً. نتيجتها من CI على الـ commit نفسه.</li>
+    <li><strong>لم يُشغَّل مستشار الأمان في Supabase</strong>: لا صلاحية عبر الاتصال. يُنصح بتشغيله من لوحة Supabase (Advisors).</li>
+    <li><strong>التحقق العملي على المنصّات</strong> محصور فيما وثّقه <code>PLATFORM_VALIDATION_REPORT.md</code>: محرّك النطق في Chrome 158 فقط.</li>
+    <li><strong>تقارير مرجعية:</strong> <code>STABILIZATION_AUDIT.md</code>، و<code>KNOWN_ISSUES.md</code>، و<code>AI_QUOTA_SECURITY_REPORT.md</code>، و<code>API_COMPATIBILITY_REPORT.md</code>، و<code>SPEECH_LIFECYCLE_REPORT.md</code>، و<code>WHITEBOARD_STABILITY_REPORT.md</code>.</li>
+  </ul>
+</section>
+
+</main>
+<footer>لغتي · Lughati: مراجعة شاملة · أعدّها Claude بطلب المالك · 2026-12-05</footer>
+</body>
+</html>
